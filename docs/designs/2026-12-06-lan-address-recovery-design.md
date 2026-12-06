@@ -1,4 +1,4 @@
-# LAN Address Recovery Design
+# Authenticated LAN Peer Recovery Design
 
 ## Status
 
@@ -18,281 +18,392 @@ repair those stale targets because every service is restarted with the same
 old address. The top-right restart button therefore cannot recover a pair
 after a common LAN address change.
 
-The two Macs have stable Bonjour LocalHostNames, and the remote `.local` name
-resolves from the source Mac. Using those stable names removes the recurring
-address dependency while retaining an explicit migration path for existing
-IPv4-based installations.
+Bonjour `.local` names improve the common case, but LocalHostName is also
+user-editable and can change. The recovery mechanism must not depend on either
+the current IPv4 address or a mutable hostname.
 
 ## Goals
 
-- Make the top-right restart action detect LAN endpoint changes.
-- Automatically migrate an existing pair from raw IPv4 targets to stable
-  `.local` hostnames when both Macs are reachable.
-- Keep the control protocol limited to fixed commands with no caller-supplied
-  executable paths, hostnames, or shell fragments.
-- Preserve environment overrides as the highest-priority pairing input.
-- Repair source-address and remote-address changes without scanning the LAN.
-- Preserve SSH host-key validation while changing from an IP target to a
-  `.local` target.
-- Return clear outcomes for unchanged, repaired, unreachable, unsafe, and
-  failed states.
-- Preserve macOS 13 compatibility.
+- Let the remote Mac announce that it is disconnected and looking for its
+  paired source Mac.
+- Let the source Mac identify the exact remote pair from an authenticated
+  LAN announcement and repair both endpoints automatically.
+- Recover when either Mac changes IP address, hostname, or both.
+- Keep all discovery packets small and send them only while disconnected.
+- Limit automatic reconnect attempts and prevent replay or spoofing from
+  causing uncontrolled SSH attempts.
+- Keep the control protocol fixed-command and owner-only.
+- Preserve strict SSH host-key verification while connecting to a new IP.
+- Preserve macOS 13 compatibility and existing audio behavior.
 
 ## Non-Goals
 
-- Discovering unknown Macs by scanning the LAN or browsing all Bonjour
-  services.
+- Discovering arbitrary Snapcast clients.
+- Scanning address ranges or browsing unrelated services.
+- Crossing VLAN boundaries, VPNs, or networks that block broadcast traffic.
+- Recovering when both Macs have stale addresses and neither the source Agent
+  nor the remote discovery service can exchange traffic.
 - Replacing Snapcast synchronization, audio routing, volume handling, or
   real-time audio code.
-- Supporting a pairing when both stored addresses are stale and neither
-  stable hostname is available.
-- Exposing network configuration controls in the native console.
 
 ## Architecture
 
-The control App remains a control plane. The address repair logic belongs to
-a fixed installed maintenance script, not to the UI or an arbitrary command
-request:
+The remote Mac becomes a bounded, authenticated caller. The source Agent is
+the listener and repair coordinator:
 
 ```text
-Native console
+Remote Snapclient
     |
-    | fixed .restartPair request
+    | connection-state datagrams over a local Unix socket
     v
-StereoPairAgent
+Remote discovery service
     |
-    +---- refresh-pair-addresses.sh
-    |         |
-    |         +---- current local IPv4
-    |         +---- resolve source.local / remote.local
-    |         +---- migrate legacy pair configuration
-    |         +---- update pair-network.json
-    |         +---- update dedicated SSH known_hosts
-    |         +---- update remote launchd plist when needed
+    | disconnected: authenticated UDP broadcast every 1 second
+    v
+Source StereoPairAgent discovery listener
     |
-    +---- set-mode.sh
-    +---- fixed remote helper over SSH
+    | validate shared secret, pair ID, freshness, and rate limit
+    | packet source IP is only a candidate
+    v
+Strict SSH to candidate with pinned host key
+    |
+    | fixed remote endpoint helper
+    v
+Remote client target updated and relaunched
+    |
+    | successful connection state
+    v
+Remote discovery broadcasts stop
 ```
 
-Stable source and remote `.local` names become the canonical service
-endpoints. Raw IPv4 remains useful only as the bootstrap target for a legacy
-migration.
+No hostname is trusted or required after initial pairing. Both address changes
+converge through the same path:
 
-## Configuration and State
+- If the source IP changes, the remote client cannot reach the old target and
+  starts broadcasting.
+- If the remote IP changes, its broadcast arrives at the source from the new
+  address and provides the repair candidate.
+- If both addresses change at the same time, the remote broadcast still
+  reaches the source on the shared broadcast domain and the source sends its
+  current address during repair.
 
-### Pair configuration
+## Components
 
-`pair.env` keeps its current schema and fields. After a successful migration:
+### Snapclient Connection Reporter
 
-- `REMOTE_HOST` is the remote Mac's `<LocalHostName>.local`.
-- `SOURCE_HOST` is the source Mac's `<LocalHostName>.local`.
-
-Environment variables continue to override file values through
-`pair-config.sh`. A one-time explicit override can still pin an address for
-diagnostics or automation, but normal saved configuration uses stable names.
-
-### Network state
-
-The source Mac maintains a private state file:
+The patched remote Snapclient exposes an optional connection-state reporter,
+enabled only through the remote LaunchAgent environment:
 
 ```text
-~/Library/Application Support/Snapcast/state/pair-network.json
+SNAPCAST_CONNECTION_STATUS_SOCKET=/path/to/status.sock
 ```
 
-Its fixed schema is:
+The reporter sends fixed small datagrams to a local Unix datagram socket:
+
+- `disconnected` when the process starts;
+- `connected` after the Snapserver hello exchange and server settings are
+  accepted;
+- `disconnected` when `Controller::reconnect` begins;
+- a one-second heartbeat while connected.
+
+The send is non-blocking and occurs on the network/controller event path. It
+must not execute from or block the real-time audio callback. Missing
+heartbeats for three seconds are treated as disconnected.
+
+The state socket is created by the remote discovery service in an owner-only
+directory. The client ignores send failures so discovery cannot affect audio
+playback.
+
+### Remote Discovery Service
+
+A new per-user LaunchAgent, `com.snapcast.remote-discovery`, runs on the remote
+Mac. It:
+
+- owns the local status socket;
+- reads the pair ID and shared discovery secret from owner-only state;
+- considers the client connected only while heartbeats remain fresh;
+- sends no traffic while the client is connected;
+- after a short disconnect delay, sends one authenticated UDP broadcast per
+  second with slight jitter;
+- stops broadcasting immediately when fresh connected heartbeats return;
+- exits cleanly on SIGTERM and recreates its socket on restart.
+
+Broadcasts are sent to the limited IPv4 broadcast address and to VLAN-local
+directed broadcast addresses on active IPv4 interfaces. No unicast address
+range is enumerated or scanned.
+
+### Discovery Packet
+
+The packet is a fixed binary format under 128 bytes:
+
+```text
+magic | version | message type | pair ID | UTC timestamp | nonce | HMAC
+```
+
+The HMAC covers every preceding field using a 32-byte shared secret generated
+during pairing. The payload contains no username, password, hostname, server
+endpoint, executable path, or command.
+
+The timestamp must be within 30 seconds of the source clock. A 128-bit random
+nonce is retained in a bounded 60-second cache, so a captured packet cannot be
+replayed during its freshness window. Clock synchronization failures therefore
+fail closed rather than weakening authentication.
+
+The source accepts a packet only when:
+
+- the magic, version, and message type are supported;
+- the pair ID matches the configured pair;
+- the HMAC verifies in constant time;
+- the timestamp is fresh and the nonce has not already been accepted;
+- the packet source address is a usable non-loopback IPv4 address.
+
+HMAC details and secret creation use CryptoKit on macOS. Secret material is
+never written to logs, metrics, diagnostics, or the repository.
+
+### Source Discovery Listener
+
+`StereoPairAgent` hosts a discovery listener bound to the fixed LAN discovery
+UDP port on all IPv4 interfaces. The listener performs only parsing,
+validation, rate limiting, and dispatch. It does not block the control socket
+or snapshot refresh loop.
+
+A valid announcement schedules one repair attempt at most every five seconds
+per pair. Invalid packets and replay attempts are ignored without logging
+private addresses. The listener reports socket or permission failures as a
+degraded health issue.
+
+### Repair Coordinator
+
+The source uses the UDP packet's kernel-provided source IP only as a candidate.
+It then:
+
+1. Connects to that candidate through the fixed SSH maintenance path.
+2. Uses `HostKeyAlias=pair-remote` so the pinned remote host key is independent
+   of the candidate IP and any hostname.
+3. Verifies the pinned remote SSH host key with `StrictHostKeyChecking=yes`.
+4. Invokes the fixed remote endpoint helper.
+5. Sends the source Mac's current non-loopback IPv4 address and port `1704`.
+6. Updates the remote client target, restarts the remote client, and verifies
+   that a connected heartbeat resumes.
+7. Records the successful remote candidate and source address in
+   `pair-network.json`.
+
+A failed or spoofed candidate cannot redirect SSH because the host key is
+pinned. The candidate cannot supply a command or path to execute.
+
+### Remote Client Wrapper
+
+The remote client LaunchAgent will call a fixed wrapper instead of embedding a
+server address in the plist. The wrapper reads:
+
+```text
+~/Library/Application Support/Snapcast/state/remote-server.json
+```
+
+and builds the Snapclient argument list from schema-validated fields:
 
 ```json
 {
   "schemaVersion": 1,
-  "source": {
-    "hostname": "source-mac.local",
-    "addresses": ["192.0.2.10"]
-  },
-  "remote": {
-    "hostname": "remote-mac.local",
-    "addresses": ["192.0.2.11"]
-  },
-  "lastCheckedAt": "2026-12-06T00:00:00Z"
+  "serverHost": "192.0.2.10",
+  "serverPort": 1704
 }
 ```
 
-Address arrays contain only non-loopback IPv4 values observed through name
-resolution or the active default route. The file is written atomically with
-mode `0600`. It is local operational state and must never be committed.
+The remote endpoint helper accepts only a validated IPv4 address and fixed
+port, writes this file atomically, validates the resulting plist and wrapper
+state, then restarts the client and wake-recovery services.
 
-### SSH trust
+## Pairing and Secrets
 
-Automatic remote maintenance uses:
+Initial or replacement pairing remains an explicit SSH-authorized operation.
+The source:
+
+- creates a random pair ID and 32-byte discovery secret;
+- stores its copy with mode `0600`;
+- installs the remote discovery service, client wrapper, and remote copy of
+  the secret through the authenticated SSH session;
+- records the remote public host key under the stable
+  `HostKeyAlias=pair-remote`;
+- starts the remote discovery service.
+
+Re-running remote setup rotates both values and reinstalls the remote helper.
+Uninstall removes both copies. The secret is excluded from redacted and
+unredacted diagnostics.
+
+## State and Configuration
+
+`pair.env` keeps its existing public pairing fields. `REMOTE_HOST` and
+`SOURCE_HOST` are treated as the last known addresses, not permanent
+identities. Environment overrides remain authoritative through
+`pair-config.sh`.
+
+The source maintains:
 
 ```text
-~/Library/Application Support/Snapcast/state/ssh_known_hosts
+state/pair-network.json
+state/pair-discovery-secret
+state/ssh_known_hosts
 ```
 
-The migration obtains the remote public host keys through the already trusted
-SSH connection, adds them under the stable `.local` name, and uses
-`StrictHostKeyChecking=yes` with this dedicated file afterward. Host-key
-verification is never disabled.
-
-## Restart Data Flow
-
-The fixed `.restartPair` request remains unchanged. The Agent performs:
-
-1. Run `refresh-pair-addresses.sh`.
-2. Load and validate pair configuration through `pair-config.sh`.
-3. Detect the source Mac's current non-loopback IPv4 address.
-4. Resolve the configured source and remote `.local` names.
-5. For an existing IPv4 installation, use the still-reachable IP once to
-   obtain the remote LocalHostName and remote SSH public host keys.
-6. Stage the stable `pair.env`, remote-control, known-hosts, and remote plist
-   changes.
-7. Validate every staged file and atomically install them.
-8. Update `pair-network.json`.
-9. Restart the local and remote runtime through the existing mode helpers.
-10. Return a typed network outcome with the mode transition result.
-
-Entering stereo-pair mode also runs the same refresh before restarting
-services. The top-right button is therefore not the only recovery path, but
-it remains the user-visible full-pair repair action.
-
-## Detection Rules
-
-- Local IPv4 detection uses `detect_source_host`, which follows the active
-  default route.
-- `.local` resolution uses macOS resolver tools available on macOS 13.
-- Loopback and empty results are ignored.
-- Addresses are normalized and deduplicated before comparison.
-- A changed source or remote address with successful name resolution is
-  repairable and does not require configuration rewriting once stable names
-  are installed.
-- A name-resolution failure is reported without scanning for another Mac.
-- If the legacy IP no longer connects and no stable name was previously
-  recorded, automatic repair stops with a reconfiguration warning.
-
-## Error Handling
-
-The maintenance script returns a fixed JSON result on stdout:
+with owner-only permissions. Example network state:
 
 ```json
 {
-  "outcome": "unchanged",
-  "sourceAddressChanged": false,
-  "remoteAddressChanged": false
+  "schemaVersion": 1,
+  "pairId": "opaque-identifier",
+  "sourceAddress": "192.0.2.10",
+  "remoteAddress": "192.0.2.11",
+  "lastDiscoveredAt": "2026-12-06T00:00:00Z",
+  "lastRepairedAt": "2026-12-06T00:05:00Z"
 }
 ```
 
-Supported outcomes are:
+The remote maintains the same pair ID and a separate copy of the discovery
+secret. Address and secret files are written atomically and must never be
+committed.
+
+## Restart Button and Automatic Recovery
+
+The fixed `.restartPair` request remains unchanged:
+
+1. It asks the discovery listener to perform an immediate repair window.
+2. It uses the last known remote address for a direct strict-SSH attempt.
+3. If that fails, it waits briefly for an authenticated remote announcement.
+4. It repairs the endpoint when a valid announcement arrives.
+5. It performs the normal local and remote full-service restart.
+6. It returns a typed network outcome to the console.
+
+The background listener can also repair an announced address change without
+the user pressing the button. The button remains a deterministic manual
+recovery and restart action.
+
+## Outcomes and Error Handling
+
+Typed outcomes include:
 
 - `unchanged`
 - `migrated`
-- `addressChanged`
+- `sourceAddressChanged`
+- `remoteAddressChanged`
 - `remoteUnavailable`
+- `pairAuthenticationFailed`
 - `hostKeyMismatch`
 - `configurationError`
+- `networkPermissionDenied`
 
-Failure behavior:
+Behavior:
 
-- Name resolution failure does not overwrite valid configuration.
-- SSH failure does not partially migrate the remote launchd service.
-- A host-key mismatch stops automatic modification.
-- Configuration or state write failure preserves the previous files.
-- A remote restart failure reports a remote warning after the local runtime
-  has restarted.
-- Technical details never contain passwords or private key material.
+- Invalid packets are ignored and do not alter files.
+- Replayed packets are ignored.
+- A host-key mismatch stops automatic repair and requires user action.
+- SSH failure leaves the previous remote target intact.
+- A remote endpoint write or restart failure reports a remote warning.
+- A source socket bind or local-network permission failure appears as a health
+  issue.
+- Broadcast-blocked networks eventually return `remoteUnavailable`; they are
+  not probed with an address scan.
+- Existing local audio continues when remote discovery fails.
 
 ## Implementation Boundaries
 
-- `integration/scripts/pair-config.sh`: stable-name validation, normalization,
-  and network-state helpers.
-- `integration/scripts/configure-pair.sh`: stable-name defaults and migration.
-- `integration/scripts/install-remote.sh`: remote name discovery, dedicated
-  known-hosts creation, and stable source target rendering.
-- `integration/scripts/refresh-pair-addresses.sh`: fixed pre-restart repair
-  operation.
-- `integration/launchagents/remote-client.plist.in`: use the stable source
-  hostname.
-- `integration/scripts/install-lifecycle.sh` and `install-local.sh`: install,
-  back up, restore, and verify the maintenance script.
-- `native/Sources/StereoPairCore/ModeCoordinator.swift`: run refresh before
-  entering stereo-pair mode and decode its fixed result.
-- `native/Sources/StereoPairCore/Models.swift` or the mode result model:
-  carry an optional typed network outcome.
-- `native/Sources/MacStereoPair/ConsoleViewModel.swift` and localized
-  resources: show repair progress and outcomes.
-- `docs/installation.md`, `docs/architecture.md`,
-  `docs/native-console.md`, and `docs/troubleshooting.md`: document stable
-  hostnames, migration, and recovery behavior.
+- `client/controller.*`: optional non-real-time connection-state reporting.
+- `client/`: a small Unix datagram reporter with no audio-path changes.
+- New native remote discovery target: authenticated 1 Hz broadcasts,
+  connection-state monitoring, and owner-only local socket.
+- Isolated discovery listener module inside `StereoPairAgent`: packet
+  validation, replay protection, rate limiting, and repair dispatch.
+- `native/Sources/StereoPairCore/ModeCoordinator.swift`: immediate discovery
+  window and typed repair outcomes.
+- New remote endpoint helper and client wrapper scripts.
+- Remote launchd templates and installation lifecycle for the wrapper and
+  discovery service.
+- `pair-config.sh` and pairing scripts: secret provisioning, pair ID, address
+  state, and strict SSH options.
+- Console resources: categorized localized messages for repair and failure.
+- Architecture, installation, native-console, and troubleshooting docs.
 
 ## Security
 
-- The helper accepts no caller-provided arguments, paths, hosts, users, or
-  shell fragments.
-- All values are read through `pair-config.sh`.
-- Hostnames are validated before use.
-- SSH always uses `BatchMode=yes`, bounded timeouts, and strict host-key
-  checking.
-- Temporary files are created in owner-only directories and moved into place
-  atomically.
-- The implementation does not add LAN discovery permissions, disable
-  Gatekeeper, alter SIP, or expose control sockets beyond localhost/owner-only
-  access.
+- Discovery packets are authenticated with HMAC-SHA256 and reject replay.
+- A broadcast address is never trusted as a command destination.
+- SSH host identity remains pinned independently of IP and hostname.
+- Auto-repair attempts are rate-limited.
+- The helper accepts one validated IPv4 address and a fixed port only.
+- No LAN scan, arbitrary executable, shell fragment, or caller-provided path is
+  introduced.
+- Discovery secrets and endpoint files use mode `0600`.
+- HTTP and TCP control remain bound to localhost; the existing UDP discovery
+  port is documented as LAN-facing and protected by the shared secret.
 
 ## Testing
 
-### Shell tests
+### Snapclient and discovery tests
 
-- Stable `.local` names normalize and validate correctly.
-- Invalid, loopback, empty, and command-like names are rejected.
-- Unchanged addresses produce `unchanged`.
-- Local and remote address changes produce `addressChanged`.
-- Legacy IPv4 configuration migrates both endpoints.
-- Unresolvable names produce `remoteUnavailable` without rewriting files.
-- SSH host-key mismatch produces `hostKeyMismatch`.
-- Failed staging leaves every previous file unchanged.
-- New files retain owner-only permissions.
+- The reporter emits startup, connected, heartbeat, and disconnected events.
+- Sends are non-blocking and failures do not affect client operation.
+- Missing heartbeats mark the remote disconnected after three seconds.
+- Broadcasts occur only while disconnected.
+- Broadcast cadence is one second with jitter and no duplicate bursts.
+- Packet size remains below the fixed limit.
 
-### Swift tests
+### Protocol tests
 
-- `ModeCoordinator` runs address refresh before entering Snapcast mode.
-- Successful migration and address changes are surfaced as typed outcomes.
-- Unreachable and unsafe outcomes produce warnings without losing the local
-  mode transition.
-- Existing System/Snapcast behavior and remote helper invocation remain
-  covered.
-- Console restart tests verify changed, unchanged, warning, and error display.
+- HMAC known-answer vectors pass.
+- Modified fields, invalid magic, unsupported versions, and wrong pair IDs are
+  rejected.
+- Replayed counters or timestamps are rejected.
+- Constant-time comparison is used.
+- A valid packet produces only a candidate address.
+- Repair attempts are limited to once per five seconds.
+
+### Repair tests
+
+- Source and remote address changes produce the correct typed outcomes.
+- Legacy installations migrate when the old address is still reachable.
+- Spoofed candidates fail pinned SSH without remote changes.
+- Host-key mismatch stops repair.
+- Remote target updates atomically and the wrapper validates the address.
+- Failed SSH or remote writes leave the previous target intact.
+- Local audio and control remain available when discovery fails.
 
 ### Repository checks
 
-Run the checks covering changed Swift, shell, launchd, installation, packaging,
-privacy, and macOS 13 deployment behavior. Before release, run the complete
-required check list in `AGENTS.md`.
+Run checks covering changed C++, Swift, shell, launchd, installation,
+packaging, privacy, deployment target, and discovery socket permissions.
+Before release, run the complete required check list in `AGENTS.md`.
 
 ### Hardware acceptance
 
 On two Macs:
 
-1. Confirm the current pair starts from the previously tested version.
-2. Press the restart button once to migrate both endpoints to `.local`.
-3. Confirm both channels reconnect and the stereo image remains unchanged.
-4. Change the source Mac's DHCP address, reconnect the network, and press the
-   restart button.
-5. Confirm both channels recover and the console reports the address repair.
-6. Repeat with the remote Mac's DHCP address changed.
-7. Make the remote Mac unreachable and confirm the console warns without
-   scanning or corrupting configuration.
+1. Complete normal pairing and confirm no discovery broadcasts while both
+   channels are connected.
+2. Change the source Mac's DHCP address and confirm the remote broadcasts,
+   the source repairs the remote endpoint, and both channels reconnect.
+3. Change the remote Mac's DHCP address and repeat.
+4. Change both addresses together and repeat.
+5. Change either Mac's LocalHostName and confirm recovery is unaffected.
+6. Put the Macs on isolated clients or separate VLANs and confirm the console
+   reports that discovery is unavailable without scanning.
+7. Capture packet sizes and verify traffic stops after reconnection.
 
-Record macOS, CPU architecture, and BlackHole versions in the acceptance
-notes.
+Record macOS, CPU architecture, BlackHole versions, and whether the network
+allows broadcast traffic in the acceptance notes.
 
 ## Acceptance Criteria
 
-- Both Macs stop depending on saved DHCP addresses during normal operation.
-- A legacy IPv4 pair can migrate to stable `.local` endpoints from the restart
-  action while both Macs are reachable.
-- Source and remote address changes recover through the same restart action.
-- Unreachable or unsafe endpoints produce explicit warnings and preserve
+- The pair no longer depends on saved IP addresses or LocalHostNames after
+  initial pairing.
+- A disconnected remote announces itself at most once per second with an
+  authenticated packet under 128 bytes.
+- The source can identify the exact paired remote and repair both endpoints
+  without scanning.
+- IPv4 and hostname changes on either Mac recover automatically.
+- Invalid, replayed, and spoofed announcements cannot redirect SSH or modify
   configuration.
-- The control protocol remains fixed-command and owner-only.
-- Remote SSH host-key verification remains enabled.
+- Discovery traffic stops after both clients reconnect.
+- Broadcast-restricted networks fail closed with clear status.
 - Existing audio format, clock, synchronization, routing, and volume behavior
-  are unchanged.
+  remain unchanged.
 - Required automated checks and two-Mac acceptance pass.
