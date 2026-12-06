@@ -32,28 +32,54 @@ let modeCoordinator = ModeCoordinator(
     networkRecovery: networkRecovery
 )
 
-var discoveryListener: PairDiscoveryListener?
-do {
-    let credentials = try PairDiscoveryCredentials.load(
-        from: supportDirectory.appendingPathComponent("state")
-    )
-    await discoveryHealth.clear(.discoveryConfigurationInvalid)
-    let listener = PairDiscoveryListener(
-        socket: try SystemPairDiscoverySocket(port: 47824),
-        credentials: credentials,
-        onAnnouncement: { announcement in
-            await networkRecovery.receive(announcement)
-        },
-        now: Date.init
-    )
-    try await listener.start()
-    discoveryListener = listener
-    await discoveryHealth.clear(.discoverySocketUnavailable)
-} catch is PairDiscoveryListenerError {
-    await discoveryHealth.record(.discoverySocketUnavailable)
-} catch {
-    await discoveryHealth.record(.discoveryConfigurationInvalid)
+final class DiscoveryRuntime: @unchecked Sendable {
+    private let supportDirectory: URL
+    private let health: PairDiscoveryHealth
+    private let networkRecovery: PairNetworkRecovery
+    private var listener: PairDiscoveryListener?
+
+    init(
+        supportDirectory: URL,
+        health: PairDiscoveryHealth,
+        networkRecovery: PairNetworkRecovery
+    ) {
+        self.supportDirectory = supportDirectory
+        self.health = health
+        self.networkRecovery = networkRecovery
+    }
+
+    func start() {
+        Task {
+            do {
+                let credentials = try PairDiscoveryCredentials.load(
+                    from: supportDirectory.appendingPathComponent("state")
+                )
+                await health.clear(.discoveryConfigurationInvalid)
+                let listener = PairDiscoveryListener(
+                    socket: try SystemPairDiscoverySocket(port: 47824),
+                    credentials: credentials,
+                    onAnnouncement: { [networkRecovery] announcement in
+                        await networkRecovery.receive(announcement)
+                    },
+                    now: Date.init
+                )
+                try await listener.start()
+                self.listener = listener
+                await health.clear(.discoverySocketUnavailable)
+            } catch is PairDiscoveryListenerError {
+                await health.record(.discoverySocketUnavailable)
+            } catch {
+                await health.record(.discoveryConfigurationInvalid)
+            }
+        }
+    }
 }
+let discoveryRuntime = DiscoveryRuntime(
+    supportDirectory: supportDirectory,
+    health: discoveryHealth,
+    networkRecovery: networkRecovery
+)
+discoveryRuntime.start()
 
 final class SnapshotStore: @unchecked Sendable {
     private let lock = NSLock()
