@@ -131,6 +131,16 @@ public final class UnixControlServer: @unchecked Sendable {
     private func serve(clientFD: Int32) async {
         defer { close(clientFD) }
         configureSocketTimeout(clientFD, seconds: 10)
+        var noSigPipe: Int32 = 1
+        guard setsockopt(
+            clientFD,
+            SOL_SOCKET,
+            SO_NOSIGPIPE,
+            &noSigPipe,
+            socklen_t(MemoryLayout.size(ofValue: noSigPipe))
+        ) == 0 else {
+            return
+        }
         var peerUID: uid_t = 0
         var peerGID: gid_t = 0
         guard getpeereid(clientFD, &peerUID, &peerGID) == 0, peerUID == getuid() else {

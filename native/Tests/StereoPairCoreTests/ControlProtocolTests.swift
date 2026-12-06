@@ -36,8 +36,8 @@ final class ControlProtocolTests: XCTestCase {
     }
 
     func testClientTimesOutWhenServerDoesNotRespond() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = URL(fileURLWithPath: "/tmp", isDirectory: true)
+            .appendingPathComponent("control-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -93,5 +93,51 @@ final class ControlProtocolTests: XCTestCase {
         }
         XCTAssertEqual(received.mode, .snapcast)
         XCTAssertEqual(received.protocolVersion, controlProtocolVersion)
+    }
+
+    func testLateResponseToClosedClientDoesNotTerminateTheAgent() async throws {
+        let directory = URL(fileURLWithPath: "/tmp", isDirectory: true)
+            .appendingPathComponent("control-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let socketURL = directory.appendingPathComponent("closed-client.sock")
+        let server = UnixControlServer(socketURL: socketURL) { request in
+            try? await Task.sleep(for: .milliseconds(300))
+            return .success(requestId: request.requestId)
+        }
+        try server.start()
+        defer { server.stop() }
+
+        XCTAssertThrowsError(
+            try UnixControlClient(socketURL: socketURL, timeout: 0.05)
+                .send(.snapshot(requestId: "closed"))
+        )
+        try await Task.sleep(for: .milliseconds(500))
+
+        let followUp = try UnixControlClient(socketURL: socketURL)
+            .send(.snapshot(requestId: "follow-up"))
+        guard case .success(let requestId) = followUp else {
+            return XCTFail("The control server should remain available")
+        }
+        XCTAssertEqual(requestId, "follow-up")
+    }
+}
+
+private extension ControlRequest {
+    var requestId: String {
+        switch self {
+        case .snapshot(let requestId),
+             .subscribe(let requestId),
+             .setAudioMode(let requestId, _),
+             .restartPair(let requestId),
+             .setClientVolume(let requestId, _, _),
+             .setClientMute(let requestId, _, _),
+             .setClientLatency(let requestId, _, _),
+             .refreshHardwareVolume(let requestId),
+             .restartService(let requestId, _),
+             .exportDiagnostics(let requestId, _):
+            requestId
+        }
     }
 }
