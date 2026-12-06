@@ -34,7 +34,7 @@ ssh_bin="${SNAPCAST_SSH_BIN:-/usr/bin/ssh}"
   -o ServerAliveCountMax=2 \
   -o StrictHostKeyChecking=yes \
   -o GlobalKnownHostsFile=/dev/null \
-  -o UserKnownHostsFile="$known_hosts" \
+  -o "UserKnownHostsFile=\"$known_hosts\"" \
   -o HostKeyAlias=pair-remote \
   "$REMOTE_USER@$REMOTE_HOST" \
   '/bin/zsh -s' <<'REMOTE_UNINSTALL'

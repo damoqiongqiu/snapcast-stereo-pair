@@ -127,7 +127,7 @@ final class HardwareVolumeMonitorTests: XCTestCase {
         XCTAssertTrue(invocation?.arguments.contains("HostKeyAlias=pair-remote") == true)
         XCTAssertTrue(
             invocation?.arguments.contains(
-                "UserKnownHostsFile=\(directory.appendingPathComponent("state/ssh_known_hosts").path)"
+                "UserKnownHostsFile=\"\(directory.appendingPathComponent("state/ssh_known_hosts").path)\""
             ) == true
         )
     }

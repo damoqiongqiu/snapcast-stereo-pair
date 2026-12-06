@@ -84,7 +84,7 @@ final class RemoteEndpointRepairerTests: XCTestCase {
         XCTAssertTrue(arguments.contains("StrictHostKeyChecking=yes"))
         XCTAssertTrue(arguments.contains("GlobalKnownHostsFile=/dev/null"))
         XCTAssertTrue(arguments.contains(
-            "UserKnownHostsFile=\(directory.path)/state/ssh_known_hosts"
+            "UserKnownHostsFile=\"\(directory.path)/state/ssh_known_hosts\""
         ))
         XCTAssertTrue(arguments.contains("HostKeyAlias=pair-remote"))
         XCTAssertEqual(arguments.suffix(4), [

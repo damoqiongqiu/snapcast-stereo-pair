@@ -111,7 +111,7 @@ ssh \
   -o ServerAliveCountMax=2 \
   -o StrictHostKeyChecking=yes \
   -o GlobalKnownHostsFile=/dev/null \
-  -o UserKnownHostsFile="$local_state_dir/ssh_known_hosts" \
+  -o "UserKnownHostsFile=\"$local_state_dir/ssh_known_hosts\"" \
   -o HostKeyAlias=pair-remote \
   "$REMOTE_USER@$remote_host" \
   "/bin/zsh ${(q)remote_mode} snapcast" \

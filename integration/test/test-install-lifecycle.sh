@@ -284,6 +284,7 @@ done
 cat > "$tmp_dir/bin/fake-ssh" <<'EOF'
 #!/bin/zsh
 print -r -- "$*" >> "$FAKE_SSH_LOG"
+print -r -- "${(j: :)@}" >> "$FAKE_SSH_ARGUMENTS_LOG"
 export HOME="$FAKE_REMOTE_HOME"
 export LAUNCHCTL_BIN="$FAKE_LAUNCHCTL"
 exec /bin/zsh -s
@@ -294,6 +295,7 @@ install -m 644 "$repo_root/integration/scripts/pair-config.sh" \
 install -m 755 "$repo_root/integration/scripts/uninstall-remote.sh" \
   "$SNAPCAST_SUPPORT_DIR/uninstall-remote.sh"
 export FAKE_SSH_LOG="$tmp_dir/remote-uninstall-ssh.log"
+export FAKE_SSH_ARGUMENTS_LOG="$tmp_dir/remote-uninstall-ssh-arguments.log"
 export FAKE_REMOTE_HOME="$remote_uninstall_home"
 export FAKE_LAUNCHCTL="$tmp_dir/bin/launchctl"
 PATH="$tmp_dir/bin:$PATH" \
@@ -303,6 +305,7 @@ PAIR_CONFIG_FILE="$PAIR_CONFIG_FILE" \
   "$SNAPCAST_SUPPORT_DIR/uninstall-remote.sh" >/dev/null
 grep -Fq "StrictHostKeyChecking=yes" "$FAKE_SSH_LOG"
 grep -Fq "HostKeyAlias=pair-remote" "$FAKE_SSH_LOG"
+grep -Fq 'UserKnownHostsFile="' "$FAKE_SSH_ARGUMENTS_LOG"
 [[ ! -e "$remote_uninstall_support/bin/SnapcastRemoteDiscovery" ]]
 [[ ! -e "$remote_uninstall_support/remote-client-launch.sh" ]]
 [[ ! -e "$remote_uninstall_support/remote-endpoint.sh" ]]

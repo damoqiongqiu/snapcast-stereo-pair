@@ -19,7 +19,7 @@ public struct PinnedSSHArguments: Sendable {
             "-o", "ServerAliveCountMax=2",
             "-o", "StrictHostKeyChecking=yes",
             "-o", "GlobalKnownHostsFile=/dev/null",
-            "-o", "UserKnownHostsFile=\(knownHostsPath)",
+            "-o", "UserKnownHostsFile=\"\(escapedKnownHostsPath)\"",
             "-o", "HostKeyAlias=pair-remote",
             "\(user)@\(host)"
         ] + remoteCommand
@@ -27,5 +27,11 @@ public struct PinnedSSHArguments: Sendable {
 
     private var knownHostsPath: String {
         supportDirectory.appendingPathComponent("state/ssh_known_hosts").path
+    }
+
+    private var escapedKnownHostsPath: String {
+        knownHostsPath
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 }
