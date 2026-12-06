@@ -1,0 +1,31 @@
+import Foundation
+
+public struct PinnedSSHArguments: Sendable {
+    private let user: String
+    private let host: String
+    private let supportDirectory: URL
+
+    public init(user: String, host: String, supportDirectory: URL) {
+        self.user = user
+        self.host = host
+        self.supportDirectory = supportDirectory
+    }
+
+    public func arguments(remoteCommand: [String]) -> [String] {
+        [
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=3",
+            "-o", "ServerAliveInterval=2",
+            "-o", "ServerAliveCountMax=2",
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", "UserKnownHostsFile=\(knownHostsPath)",
+            "-o", "HostKeyAlias=pair-remote",
+            "\(user)@\(host)"
+        ] + remoteCommand
+    }
+
+    private var knownHostsPath: String {
+        supportDirectory.appendingPathComponent("state/ssh_known_hosts").path
+    }
+}
