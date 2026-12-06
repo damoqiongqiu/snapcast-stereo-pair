@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.snapcast.remote-discovery</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@SUPPORT_DIR@/bin/SnapcastRemoteDiscovery</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>@HOMEBREW_BIN@:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>SNAPCAST_STATE_DIR</key>
+    <string>@SUPPORT_DIR@/state</string>
+    <key>SNAPCAST_CONNECTION_STATUS_SOCKET</key>
+    <string>@SUPPORT_DIR@/state/connection-status.sock</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>3</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@LOG_DIR@/remote-discovery.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_DIR@/remote-discovery.stderr.log</string>
+</dict>
+</plist>

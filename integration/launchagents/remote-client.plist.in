@@ -6,14 +6,7 @@
   <string>com.snapcast.remote-client</string>
   <key>ProgramArguments</key>
   <array>
-    <string>@SUPPORT_DIR@/bin/snapclient</string>
-    <string>tcp://@SOURCE_HOST@:1704</string>
-    <string>--hostID</string>
-    <string>@REMOTE_CLIENT_ID@</string>
-    <string>--logsink</string>
-    <string>file:@LOG_DIR@/client.log</string>
-    <string>--logfilter</string>
-    <string>*:info</string>
+    <string>@SUPPORT_DIR@/remote-client-launch.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -21,6 +14,8 @@
     <string>@HOMEBREW_BIN@:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>SNAPCLIENT_COREAUDIO_DEVICE</key>
     <string>@REMOTE_OUTPUT_DEVICE_UID@</string>
+    <key>SNAPCAST_CONNECTION_STATUS_SOCKET</key>
+    <string>@SUPPORT_DIR@/state/connection-status.sock</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
