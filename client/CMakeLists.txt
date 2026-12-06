@@ -1,5 +1,6 @@
 set(CLIENT_SOURCES
     client_connection.cpp
+    connection_reporter.cpp
     controller.cpp
     snapclient.cpp
     stream.cpp

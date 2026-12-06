@@ -21,6 +21,7 @@
 // local headers
 #include "client_connection.hpp"
 #include "client_settings.hpp"
+#include "connection_reporter.hpp"
 #include "common/message/server_settings.hpp"
 #include "decoder/decoder.hpp"
 #include "player/player.hpp"
@@ -69,6 +70,7 @@ private:
 #endif
     boost::asio::steady_timer timer_;
     ClientSettings settings_;
+    ConnectionReporter connection_reporter_;
     SampleFormat sampleFormat_;
     std::unique_ptr<ClientConnection> clientConnection_;
     std::shared_ptr<Stream> stream_;

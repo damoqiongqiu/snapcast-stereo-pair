@@ -94,6 +94,7 @@ Controller::Controller(boost::asio::io_context& io_context, const ClientSettings
 #endif
       timer_(io_context), settings_(settings), stream_(nullptr), decoder_(nullptr), player_(nullptr), serverSettings_(nullptr)
 {
+    connection_reporter_.configureFromEnvironment();
 #ifdef HAS_OPENSSL
     if (settings.server.isSsl())
     {
@@ -355,6 +356,7 @@ void Controller::sendTimeSyncMessage(int quick_syncs)
         else
         {
             TimeProvider::getInstance().setDiff(response->latency, response->received - response->sent);
+            connection_reporter_.report(ConnectionState::heartbeat);
         }
 
         std::chrono::microseconds next = TIME_SYNC_INTERVAL;
@@ -417,6 +419,7 @@ void Controller::browseMdns(const MdnsHandler& handler)
 
 void Controller::start()
 {
+    connection_reporter_.report(ConnectionState::disconnected);
     auto connect = [&]()
     {
         if (settings_.server.uri.scheme == "ws")
@@ -463,6 +466,7 @@ void Controller::start()
 
 void Controller::reconnect()
 {
+    connection_reporter_.report(ConnectionState::disconnected);
     LOG(INFO, LOG_TAG) << "Reconnecting\n";
     timer_.cancel();
     clientConnection_->disconnect();
@@ -510,6 +514,7 @@ void Controller::worker()
                 {
                     if (response->type == message_type::kError)
                     {
+                        connection_reporter_.report(ConnectionState::disconnected);
                         auto error_msg = msg::message_cast<msg::Error>(std::move(response));
                         LOG(ERROR, LOG_TAG) << "Received error repsonse to hello request: " << error_msg->error << ", code: " << error_msg->code
                                             << ", message: " << error_msg->message << "\n";
@@ -524,6 +529,7 @@ void Controller::worker()
                     }
 
                     serverSettings_ = msg::message_cast<msg::ServerSettings>(std::move(response));
+                    connection_reporter_.report(ConnectionState::connected);
                     LOG(INFO, LOG_TAG) << "ServerSettings - buffer: " << serverSettings_->getBufferMs() << ", latency: " << serverSettings_->getLatency()
                                        << ", volume: " << serverSettings_->getVolume() << ", muted: " << serverSettings_->isMuted() << "\n";
 
