@@ -8,6 +8,7 @@ let package = Package(
     products: [
         .library(name: "StereoPairCore", targets: ["StereoPairCore"]),
         .executable(name: "StereoPairAgent", targets: ["StereoPairAgent"]),
+        .executable(name: "SnapcastRemoteDiscovery", targets: ["SnapcastRemoteDiscovery"]),
         .executable(name: "mac-stereo-pairctl", targets: ["mac-stereo-pairctl"]),
         .executable(name: "MacStereoPair", targets: ["MacStereoPair"])
     ],
@@ -15,6 +16,7 @@ let package = Package(
         .target(name: "StereoPairMetricsBridge"),
         .target(name: "StereoPairCore", dependencies: ["StereoPairMetricsBridge"]),
         .executableTarget(name: "StereoPairAgent", dependencies: ["StereoPairCore"]),
+        .executableTarget(name: "SnapcastRemoteDiscovery", dependencies: ["StereoPairCore"]),
         .executableTarget(name: "mac-stereo-pairctl", dependencies: ["StereoPairCore"]),
         .executableTarget(
             name: "MacStereoPair",
