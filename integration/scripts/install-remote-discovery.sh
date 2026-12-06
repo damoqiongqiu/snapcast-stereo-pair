@@ -58,6 +58,20 @@ require_private_file() {
     fail "Remote discovery staging file permissions are too broad: ${file:t}"
 }
 
+bootstrap_agent() {
+  local label="$1"
+  local plist="$2"
+  local attempt
+
+  for attempt in 1 2 3; do
+    if "$launchctl_bin" bootstrap "gui/$uid" "$plist"; then
+      return 0
+    fi
+    (( attempt == 3 )) || sleep 0.5
+  done
+  return 1
+}
+
 if (( $# > 0 )); then
   if (( $# != 1 )) || [[ "$1" != "--uninstall" ]]; then
     fail "Usage: $0 [--uninstall]"
@@ -178,9 +192,11 @@ for label in com.snapcast.remote-client com.snapcast.remote-discovery; do
   "$launchctl_bin" bootout "gui/$uid/$label" 2>/dev/null || true
 done
 rm -f "$state_dir/connection-status.sock"
-"$launchctl_bin" bootstrap "gui/$uid" \
+bootstrap_agent \
+  "com.snapcast.remote-discovery" \
   "$launch_dir/com.snapcast.remote-discovery.plist"
-"$launchctl_bin" bootstrap "gui/$uid" \
+bootstrap_agent \
+  "com.snapcast.remote-client" \
   "$launch_dir/com.snapcast.remote-client.plist"
 
 cleanup

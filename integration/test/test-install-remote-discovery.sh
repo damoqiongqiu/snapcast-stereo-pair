@@ -55,6 +55,12 @@ chmod 755 "$support_dir/bin/snapclient"
 cat > "$fake_bin/launchctl" <<'EOF'
 #!/bin/zsh
 print -r -- "$*" >> "${FAKE_LAUNCHCTL_LOG:?}"
+if [[ -n "${FAKE_LAUNCHCTL_FAIL_ONCE_LABEL:-}" &&
+  "$*" == *"bootstrap gui/"*"$FAKE_LAUNCHCTL_FAIL_ONCE_LABEL"* &&
+  ! -e "${FAKE_LAUNCHCTL_FAIL_ONCE_STATE:?}" ]]; then
+  : > "$FAKE_LAUNCHCTL_FAIL_ONCE_STATE"
+  exit 5
+fi
 EOF
 chmod 755 "$fake_bin/launchctl"
 
@@ -301,11 +307,16 @@ install -m 600 "$state_dir/remote-server.json" "$stage_dir/remote-server.json"
 cp "$repo_root/integration/scripts/install-remote-discovery.sh" \
   "$stage_dir/install-remote-discovery.sh"
 chmod 755 "$stage_dir/install-remote-discovery.sh"
+export FAKE_LAUNCHCTL_FAIL_ONCE_LABEL="com.snapcast.remote-client"
+export FAKE_LAUNCHCTL_FAIL_ONCE_STATE="$tmp_dir/launchctl-bootstrap-retried"
 REMOTE_CLIENT_ID="stereo-remote" \
 SNAPCAST_SUPPORT_DIR="$remote_support" \
 SNAPCAST_STAGING_DIR="$stage_dir" \
 LAUNCHCTL_BIN="$fake_bin/launchctl" \
   "$stage_dir/install-remote-discovery.sh"
+[[ -e "$FAKE_LAUNCHCTL_FAIL_ONCE_STATE" ]]
+[[ "$(grep -c "bootstrap gui/.*com.snapcast.remote-client" "$FAKE_LAUNCHCTL_LOG")" -ge 2 ]]
+unset FAKE_LAUNCHCTL_FAIL_ONCE_LABEL FAKE_LAUNCHCTL_FAIL_ONCE_STATE
 [[ -x "$remote_support/bin/SnapcastRemoteDiscovery" ]]
 [[ -x "$remote_support/remote-client-launch.sh" ]]
 [[ -x "$remote_support/remote-endpoint.sh" ]]
