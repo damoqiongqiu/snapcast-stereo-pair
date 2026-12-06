@@ -241,6 +241,7 @@ identities. Environment overrides remain authoritative through
 The source maintains:
 
 ```text
+state/pair-discovery.json
 state/pair-network.json
 state/pair-discovery-secret
 state/ssh_known_hosts
@@ -258,6 +259,11 @@ with owner-only permissions. Example network state:
   "lastRepairedAt": "2026-12-06T00:05:00Z"
 }
 ```
+
+`pair-discovery.json` contains only the schema version and 32-character hex
+pair ID. The secret remains in the separate 32-byte
+`pair-discovery-secret` file so credential loading can enforce permissions
+without ever placing secret bytes in JSON, logs, or diagnostics.
 
 The remote maintains the same pair ID and a separate copy of the discovery
 secret. Address and secret files are written atomically and must never be
@@ -328,6 +334,9 @@ Behavior:
 - Discovery packets are authenticated with HMAC-SHA256 and reject replay.
 - A broadcast address is never trusted as a command destination.
 - SSH host identity remains pinned independently of IP and hostname.
+- Every post-pairing source-to-remote SSH maintenance command uses the
+  dedicated known-hosts file and `HostKeyAlias=pair-remote`, including mode
+  changes and hardware-volume reads.
 - Auto-repair attempts are rate-limited.
 - The helper accepts one validated IPv4 address and a fixed port only.
 - No LAN scan, arbitrary executable, shell fragment, or caller-provided path is
