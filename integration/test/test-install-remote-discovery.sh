@@ -323,6 +323,40 @@ plutil -extract KeepAlive raw -o - \
 grep -Fq "com.snapcast.remote-client" "$FAKE_LAUNCHCTL_LOG"
 grep -Fq "com.snapcast.remote-discovery" "$FAKE_LAUNCHCTL_LOG"
 
+uninstall_home="$tmp_dir/uninstall-home"
+uninstall_support="$uninstall_home/Library/Application Support/Snapcast"
+uninstall_launch="$uninstall_home/Library/LaunchAgents"
+mkdir -p "$uninstall_support" "$uninstall_launch"
+chmod 700 "$uninstall_home" "$uninstall_support"
+cp -R "$remote_support"/. "$uninstall_support"/
+cp "$remote_home/Library/LaunchAgents/com.snapcast.remote-client.plist" \
+  "$uninstall_launch/"
+cp "$remote_home/Library/LaunchAgents/com.snapcast.remote-discovery.plist" \
+  "$uninstall_launch/"
+print -r -- preserve > "$uninstall_support/bin/snapclient"
+print -r -- preserve > "$uninstall_support/state/audio-devices.json"
+mkdir -p "$uninstall_support/state"
+print -r -- preserve > "$uninstall_support/state/audio-devices.json"
+print -r -- status > "$uninstall_support/state/connection-status.sock"
+: > "$FAKE_LAUNCHCTL_LOG"
+SNAPCAST_SUPPORT_DIR="$uninstall_support" \
+SNAPCAST_REMOTE_HOME="$uninstall_home" \
+LAUNCHCTL_BIN="$fake_bin/launchctl" \
+  "$repo_root/integration/scripts/install-remote-discovery.sh" --uninstall
+grep -Fq "com.snapcast.remote-client" "$FAKE_LAUNCHCTL_LOG"
+grep -Fq "com.snapcast.remote-discovery" "$FAKE_LAUNCHCTL_LOG"
+[[ ! -e "$uninstall_support/bin/SnapcastRemoteDiscovery" ]]
+[[ ! -e "$uninstall_support/remote-client-launch.sh" ]]
+[[ ! -e "$uninstall_support/remote-endpoint.sh" ]]
+[[ ! -e "$uninstall_support/state/pair-discovery.json" ]]
+[[ ! -e "$uninstall_support/state/pair-discovery-secret" ]]
+[[ ! -e "$uninstall_support/state/remote-server.json" ]]
+[[ ! -e "$uninstall_support/state/connection-status.sock" ]]
+[[ ! -e "$uninstall_launch/com.snapcast.remote-client.plist" ]]
+[[ ! -e "$uninstall_launch/com.snapcast.remote-discovery.plist" ]]
+grep -qx "preserve" "$uninstall_support/bin/snapclient"
+grep -qx "preserve" "$uninstall_support/state/audio-devices.json"
+
 failed_support="$tmp_dir/failed-support"
 failed_stage="$tmp_dir/failed-stage"
 mkdir -p "$failed_support/state" "$failed_stage/bin"
@@ -337,6 +371,21 @@ if REMOTE_CLIENT_ID="stereo-remote" \
   LAUNCHCTL_BIN="$fake_bin/launchctl" \
     "$repo_root/integration/scripts/install-remote-discovery.sh"; then
   print -u2 "Remote discovery installer accepted an invalid plist"
+  exit 1
+fi
+grep -Fqx "preserve" "$failed_support/remote-endpoint.sh"
+[[ ! -s "$FAKE_LAUNCHCTL_LOG" ]]
+
+failed_stage_missing_wrapper="$tmp_dir/failed-stage-missing-wrapper"
+cp -R "$stage_dir" "$failed_stage_missing_wrapper"
+rm "$failed_stage_missing_wrapper/remote-client-launch.sh"
+: > "$FAKE_LAUNCHCTL_LOG"
+if REMOTE_CLIENT_ID="stereo-remote" \
+  SNAPCAST_SUPPORT_DIR="$failed_support" \
+  SNAPCAST_STAGING_DIR="$failed_stage_missing_wrapper" \
+  LAUNCHCTL_BIN="$fake_bin/launchctl" \
+    "$repo_root/integration/scripts/install-remote-discovery.sh"; then
+  print -u2 "Remote discovery installer accepted a missing wrapper"
   exit 1
 fi
 grep -Fqx "preserve" "$failed_support/remote-endpoint.sh"

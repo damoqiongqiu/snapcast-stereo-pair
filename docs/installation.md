@@ -140,6 +140,12 @@ The installer:
 - keeps BlackHole and the built-in speaker at 100% hardware volume;
 - creates the left/right FIFOs;
 - installs the native app, control Agent, CLI, and local LaunchAgents;
+- installs `SnapcastRemoteDiscovery` and the fixed discovery, migration,
+  endpoint-repair, and uninstall helpers;
+- creates a pair ID and 32-byte discovery secret when a remote endpoint already
+  exists; normal upgrades preserve both files;
+- attempts the authenticated discovery migration for an existing remote
+  configuration;
 - switches system output to BlackHole;
 - starts Snapserver, splitter, local Snapclient, route, pairing, and wake
   recovery services.
@@ -158,8 +164,14 @@ Force a clean rebuild of the current version:
 
 Force reinstall replaces the application, Agent, CLI, audio runtime, scripts,
 LaunchAgents, and templates. It preserves the pairing configuration, remote
-control configuration, logs, and user preferences. It may briefly interrupt
+control configuration, pair ID, discovery secret, pinned remote host identity,
+last network endpoint, logs, and user preferences. It may briefly interrupt
 audio while runtime services restart.
+
+If an existing remote cannot be reached during migration, local installation
+still completes. Keep both Macs on the same LAN and run the remote setup again
+after SSH access is restored. The previous local endpoint and credential files
+remain in place after a failed migration.
 
 ## 5. Install the Remote Client
 
@@ -171,7 +183,9 @@ Run from the source Mac after local installation:
 
 This command resolves the remote home directory, renders the LaunchAgents for
 that account, copies Snapclient and the wake listener, and bootstraps
-`com.snapcast.remote-client` and `com.snapcast.remote-wake-recovery`.
+`com.snapcast.remote-client` and `com.snapcast.remote-wake-recovery`. It also
+installs `SnapcastRemoteDiscovery`, starts
+`com.snapcast.remote-discovery`, and writes a validated remote client target.
 
 It also installs a fixed remote mode helper and writes the local non-secret
 remote control configuration:
@@ -185,6 +199,47 @@ fixed path to the read-only volume helper, with mode `0600`. It never contains a
 password, private key, or token. Remote mode commands run with `BatchMode=yes`
 and a bounded timeout. Failure to stop or start the remote client degrades
 synchronization status but does not roll back the local mode change.
+
+Remote setup pins the public SSH host key under the stable
+`HostKeyAlias=pair-remote` in:
+
+```text
+~/Library/Application Support/Snapcast/state/ssh_known_hosts
+```
+
+Every later SSH mode, discovery-repair, and hardware-volume operation uses that
+dedicated known-hosts file with strict verification. The address is not trusted
+as an identity.
+
+The source and remote Macs also keep matching copies of:
+
+```text
+pair-discovery.json
+pair-discovery-secret
+pair-network.json
+```
+
+The first two files use mode `0600`. They contain a random pair ID and the
+HMAC secret used only for discovery packets. `pair-network.json` records the
+last validated source and remote IPv4 addresses. These files are preserved by
+normal upgrades and force reinstall.
+
+Remote discovery uses UDP port `47824` and requires both Macs to share a
+broadcast domain. The PCM stream still uses TCP port `1704`. Neither port should
+be exposed to an untrusted network.
+
+To rotate discovery credentials intentionally, run remote setup again after
+removing both local credential files:
+
+```sh
+support="$HOME/Library/Application Support/Snapcast/state"
+rm "$support/pair-discovery.json" "$support/pair-discovery-secret"
+./integration/scripts/install-remote.sh
+```
+
+This is a deliberate security operation. Do not remove only one of the two
+files; the provisioning helper refuses partial credential state instead of
+silently rotating it.
 
 ## 6. Native Console and First-Run Setup
 
@@ -210,7 +265,7 @@ Allow only the macOS capabilities that the product actually uses:
 - **Notifications** for the native app when service and channel alerts are
   wanted.
 - **Local Network** and **Firewall** access for the two Macs on the same trusted
-  LAN or VPN.
+  LAN or VPN, including UDP `47824` for discovery and TCP `1704` for audio.
 - **Remote Login** and key-only SSH on the remote Mac.
 
 macOS may not show every request from a background LaunchAgent. If the app
@@ -278,8 +333,14 @@ local Mac.
 Stop all local services and restore normal output:
 
 ```sh
+./integration/scripts/uninstall-remote.sh
 ./integration/scripts/uninstall-local.sh
 ```
+
+Run the remote uninstaller while the pinned host identity is still present.
+It bootstraps out and removes only the remote client/discovery LaunchAgents,
+wrappers, discovery executable, target state, status socket, and credential
+copies. It leaves Snapclient binaries and unrelated audio state.
 
 Remove the native app, control Agent, and CLI:
 
@@ -287,8 +348,11 @@ Remove the native app, control Agent, and CLI:
 ./integration/scripts/uninstall-native.sh
 ```
 
-`uninstall-local.sh` preserves runtime files. A complete removal additionally
-requires deleting these generated local paths after confirming them:
+`uninstall-local.sh` removes the local discovery executable, helper scripts,
+credentials, endpoint state, and pinned host identity. It preserves the pair
+configuration, remote-control configuration, audio runtime, logs, and user
+preferences. A complete removal additionally requires deleting these generated
+local paths after confirming them:
 
 ```text
 ~/Library/Application Support/Snapcast
@@ -296,10 +360,10 @@ requires deleting these generated local paths after confirming them:
 ~/Library/LaunchAgents/com.snapcast.*.plist
 ```
 
-The remote installer has no automatic uninstaller. On the remote Mac, boot out
-`com.snapcast.remote-client` and `com.snapcast.remote-wake-recovery`, then remove
-the copied binaries, scripts, LaunchAgents, and the `.snapcast-remote-mode` and
-`.snapcast-volume` symlinks after confirming the account and paths. On the source
-Mac, separately remove `~/Library/Application Support/Snapcast/state/remote-control.json`
-if remote mode control is no longer needed.
+The remote uninstaller does not remove the wake-recovery service, Snapclient
+binary, mode helper, or audio-device state. Remove those separately only after
+confirming that the remote Mac is no longer used as an audio output. On the
+source Mac, separately remove
+`~/Library/Application Support/Snapcast/state/remote-control.json` if remote
+mode control is no longer needed.
 

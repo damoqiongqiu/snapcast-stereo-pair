@@ -15,6 +15,8 @@ app_path="$repo_root/.build/MacBook Stereo Pair.app"
 mkdir -p "$support_dir/bin" "$launch_dir" "$HOME/Applications"
 mkdir -p "$support_dir/setup"
 install -m 755 "$repo_root/native/.build/release/StereoPairAgent" "$support_dir/bin/StereoPairAgent"
+install -m 755 "$repo_root/native/.build/release/SnapcastRemoteDiscovery" \
+  "$support_dir/bin/SnapcastRemoteDiscovery"
 install -m 755 "$repo_root/native/.build/release/mac-stereo-pairctl" "$support_dir/bin/mac-stereo-pairctl"
 install -m 755 "$repo_root/integration/scripts/native-setup-helper.sh" \
   "$support_dir/setup/native-setup-helper.sh"

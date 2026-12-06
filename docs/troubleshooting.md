@@ -247,7 +247,92 @@ The PID should remain stable while idle. A message about CoreAudio callback
 heartbeat recovery is a real device-path recovery; repeated `FIFO reader closed`
 messages during idle indicate a problem with the capture writer or Snapserver.
 
-## 9. Audio/Video Offset
+## 9. Remote Channel Does Not Recover
+
+Peer discovery runs only while the remote Snapclient is disconnected. It sends
+authenticated UDP broadcasts on port `47824`, and the source Agent accepts them
+only on the same broadcast domain. IP addresses and macOS LocalHostName values
+are not stable identities.
+
+### Remote channel offline and no discovery packet
+
+On the source Mac:
+
+```sh
+~/Library/Application\ Support/Snapcast/bin/mac-stereo-pairctl status
+launchctl print "gui/$(id -u)/com.snapcast.control-agent"
+```
+
+On the remote Mac, after its network is online:
+
+```sh
+launchctl print "gui/$(id -u)/com.snapcast.remote-client"
+launchctl print "gui/$(id -u)/com.snapcast.remote-discovery"
+tail -50 "$HOME/Library/Logs/Snapcast/remote-discovery.stderr.log"
+tail -50 "$HOME/Library/Logs/Snapcast/client.stderr.log"
+```
+
+The client must report disconnected heartbeats before the discovery service
+broadcasts. If either remote service is absent, rerun remote setup from the
+source Mac:
+
+```sh
+./integration/scripts/install-remote.sh
+```
+
+### Discovery packet rejected by authentication
+
+Packet validation fails closed and does not alter endpoint files. Verify that
+both Macs have clock times within 30 seconds, then compare only the file hashes
+of the two credential files on each Mac:
+
+```sh
+shasum -a 256 \
+  "$HOME/Library/Application Support/Snapcast/state/pair-discovery.json" \
+  "$HOME/Library/Application Support/Snapcast/state/pair-discovery-secret"
+```
+
+Do not print or paste the secret bytes. If the pair ID or secret hashes differ,
+rerun remote setup. A partial credential file set is rejected rather than
+silently replaced.
+
+### SSH host-key mismatch
+
+The console displays a localized identity warning when the candidate address
+does not present the pinned `pair-remote` SSH host key. Do not delete the
+known-hosts file to bypass the warning. Confirm the candidate is the intended
+Mac, then rerun remote setup so the key can be replaced through the explicit
+trust-establishing path:
+
+```sh
+./integration/scripts/install-remote.sh
+```
+
+### Broadcast blocked by VLAN, VPN, or client isolation
+
+Both Macs must be on the same broadcast domain and allow UDP `47824`. TP-Link,
+router, or access-point guest networks commonly enable client isolation; some
+VPNs also route only unicast traffic. Firewall rules must allow the discovery
+listener and TCP `1704` on the trusted LAN or VPN.
+
+Do not work around this by scanning address ranges. If broadcast is unavailable,
+update `REMOTE_HOST` to the remote's current address and rerun remote setup.
+
+### Remote discovery service not running
+
+On the remote Mac, restart the fixed LaunchAgent and inspect its log:
+
+```sh
+launchctl kickstart -k "gui/$(id -u)/com.snapcast.remote-discovery"
+launchctl print "gui/$(id -u)/com.snapcast.remote-discovery"
+tail -50 "$HOME/Library/Logs/Snapcast/remote-discovery.stderr.log"
+```
+
+If launchd reports a missing file or invalid configuration, rerun
+`./integration/scripts/install-remote.sh` from the source Mac. The installer
+validates the local and remote credential copies before starting discovery.
+
+## 10. Audio/Video Offset
 
 Snapcast synchronization aligns the two audio clients with each other. The
 stream buffer adds intentional latency between the source application and both
@@ -257,7 +342,7 @@ Keep both sides on the same runtime configuration and the same buffer. Changing
 one client's latency can improve a specific room compromise but breaks the
 left/right timing relationship.
 
-## 10. Return to Native Audio
+## 11. Return to Native Audio
 
 Choose **Mac system audio** in the native console or use the command below.
 System mode intentionally stops the pair runtime.
@@ -298,7 +383,7 @@ Both Macs restore that volume before switching output back. If the remembered
 device is unavailable, the fallback volume is 30%. Do not raise the saved
 fallback to 100%; use the normal system volume after the transition.
 
-## 11. Collect a Safe Bug Report
+## 12. Collect a Safe Bug Report
 
 Include:
 

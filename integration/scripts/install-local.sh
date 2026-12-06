@@ -38,6 +38,8 @@ install -m 755 "$repo_root/.build/bin/snapclient" "$support_dir/bin/snapclient"
 install -m 755 "$repo_root/.build/bin/set-audio-volume" "$support_dir/bin/set-audio-volume"
 install -m 755 "$repo_root/.build/bin/wake-recovery-listener" "$support_dir/bin/wake-recovery-listener"
 install -m 755 "$repo_root/native/.build/release/StereoPairAgent" "$support_dir/bin/StereoPairAgent"
+install -m 755 "$repo_root/native/.build/release/SnapcastRemoteDiscovery" \
+  "$support_dir/bin/SnapcastRemoteDiscovery"
 install -m 755 "$repo_root/native/.build/release/mac-stereo-pairctl" "$support_dir/bin/mac-stereo-pairctl"
 install -m 755 "$repo_root/.build/bin/capture-blackhole" "$homebrew_bin/snapcast-capture-blackhole"
 install -m 644 "$repo_root/integration/capture/capture-blackhole-pa.c" "$support_dir/capture-blackhole-pa.c"
@@ -71,6 +73,16 @@ render_pair_template \
 chmod 644 "$support_dir/audio-levels.sh"
 install -m 755 "$repo_root/integration/scripts/health-marker.sh" "$support_dir/health-marker.sh"
 install -m 755 "$repo_root/integration/scripts/audio-profile.sh" "$support_dir/audio-profile.sh"
+install -m 644 "$repo_root/integration/scripts/pair-config.sh" "$support_dir/pair-config.sh"
+install -m 644 "$repo_root/integration/scripts/pair-discovery.sh" "$support_dir/pair-discovery.sh"
+install -m 755 "$repo_root/integration/scripts/pair-network-migration.sh" \
+  "$support_dir/pair-network-migration.sh"
+install -m 755 "$repo_root/integration/scripts/install-remote-discovery.sh" \
+  "$support_dir/install-remote-discovery.sh"
+install -m 755 "$repo_root/integration/scripts/update-pair-addresses.sh" \
+  "$support_dir/update-pair-addresses.sh"
+install -m 755 "$repo_root/integration/scripts/uninstall-remote.sh" \
+  "$support_dir/uninstall-remote.sh"
 render_pair_template \
   "$repo_root/integration/scripts/route-audio.sh" \
   "$support_dir/route-audio.sh"
@@ -85,6 +97,15 @@ audio_save_native_profile \
   "$CAPTURE_DEVICE_UID" \
   SwitchAudioSource \
   "$support_dir/bin/set-audio-volume"
+
+if [[ "${SNAPCAST_SKIP_PAIR_MIGRATION:-0}" != "1" &&
+  -f "$support_dir/state/remote-control.json" ]]; then
+  migration_script="$repo_root/integration/scripts/pair-network-migration.sh"
+  if ! /bin/zsh "$migration_script"; then
+    print -u2 "Local installation completed, but remote discovery could not be installed."
+    print -u2 "Keep the pair reachable and run remote setup again."
+  fi
+fi
 
 for label in com.snapcast.local-client com.snapcast.capture com.snapcast.server com.snapcast.route com.snapcast.splitter com.snapcast.pairing com.snapcast.wake-recovery com.snapcast.control-agent; do
   launchctl bootout "gui/$uid/$label" 2>/dev/null || true

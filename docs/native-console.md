@@ -128,6 +128,20 @@ Its launchd state is therefore normally inactive between 15-second runs. A
 successful pairing marker keeps the row marked healthy for up to 45 seconds;
 failed, stale, or never-successful checks remain warnings or failures.
 
+The console also surfaces authenticated peer-discovery failures as localized
+health and restart messages. A discovery socket or configuration problem
+degrades an active Snapcast snapshot but does not make system-audio mode look
+failed. A `hostKeyMismatch` outcome is treated as a security warning: automatic
+repair stops until the pinned identity is verified and remote setup is rerun.
+Messages never include packet contents, addresses, usernames, or the discovery
+secret.
+
+The restart button first tries the last validated endpoint, then waits up to 20
+seconds for a fresh authenticated announcement. The control client allows 60
+seconds for that repair and normal service restart. Background announcements
+share the same five-second repair limiter, so repeated broadcasts cannot create
+an SSH or restart loop.
+
 ## 4. First-Run Setup
 
 The wizard has four persistent stages after the welcome page:
@@ -163,6 +177,10 @@ after a force reinstall. The complete permission checklist is in
 Redacted diagnostics remove home paths, SSH targets, IP addresses, and token-like
 values. The export is created only after an explicit user action and is never
 uploaded automatically.
+
+The discovery pair ID, discovery secret, network endpoint document, and
+known-hosts content are not included in diagnostics or the installation
+manifest digest. The secret remains in a separate owner-only file.
 
 The service maintenance action accepts only the fixed runtime LaunchAgent IDs.
 The protocol never accepts an executable path or shell fragment.
@@ -241,7 +259,8 @@ Repeated installation checks:
 
 - product and config schema versions;
 - control protocol version;
-- required app, Agent, CLI, runtime, script, and LaunchAgent files;
+- required app, Agent, CLI, discovery executable, runtime, script, and
+  LaunchAgent files;
 - a digest of installed executable, generated service, pairing configuration,
   and remote control files.
 
@@ -253,5 +272,6 @@ The user-facing force override is always available at **Advanced Diagnostics →
 Installation maintenance → Force reinstall current version**. It deliberately
 skips the “already installed” decision and rebuilds all program and service
 files. Configuration, remote control state, logs, and preferences remain in
-place. Removing configuration must remain a separate, explicit destructive
-action.
+place. The pair ID, discovery secret, pinned remote host identity, and last
+network endpoint are also preserved. Removing configuration must remain a
+separate, explicit destructive action.

@@ -58,6 +58,28 @@ require_private_file() {
     fail "Remote discovery staging file permissions are too broad: ${file:t}"
 }
 
+if (( $# > 0 )); then
+  if (( $# != 1 )) || [[ "$1" != "--uninstall" ]]; then
+    fail "Usage: $0 [--uninstall]"
+  fi
+  require_owned_directory "$support_dir"
+  for label in com.snapcast.remote-client com.snapcast.remote-discovery; do
+    "$launchctl_bin" bootout "gui/$uid/$label" 2>/dev/null || true
+  done
+  rm -f \
+    "$launch_dir/com.snapcast.remote-client.plist" \
+    "$launch_dir/com.snapcast.remote-discovery.plist" \
+    "$support_dir/remote-client-launch.sh" \
+    "$support_dir/remote-endpoint.sh" \
+    "$bin_dir/SnapcastRemoteDiscovery" \
+    "$state_dir/pair-discovery.json" \
+    "$state_dir/pair-discovery-secret" \
+    "$state_dir/remote-server.json" \
+    "$state_dir/connection-status.sock"
+  print "Removed the remote Snapcast discovery and client services."
+  exit 0
+fi
+
 require_owned_directory "$support_dir"
 if [[ -z "$stage_dir" ]]; then
   mkdir -p "$state_dir"

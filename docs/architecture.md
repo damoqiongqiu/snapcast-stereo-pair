@@ -190,3 +190,34 @@ TCP control: 127.0.0.1:1705
 
 The PCM stream port binds to the network at `0.0.0.0:1704` and has no built-in
 authentication. A trusted LAN, VPN, or restrictive firewall is required.
+
+## 8. Authenticated Peer Discovery
+
+An IP address and a macOS `LocalHostName` are both treated as last-known
+locations, not identities. DHCP, sleep, interface changes, and name conflicts
+can change either value without moving the physical Macs.
+
+The remote Mac runs `com.snapcast.remote-discovery`. It watches the local
+Snapclient connection-status socket and sends no discovery traffic while the
+client is connected. After the client has been disconnected for three seconds,
+the helper sends one HMAC-SHA256-authenticated UDP broadcast per second on port
+`47824`, with small jitter. A fresh connected heartbeat stops broadcasts
+immediately.
+
+Both Macs must share a broadcast domain. The helper sends to the limited IPv4
+broadcast address and the active interfaces' directed broadcast addresses; it
+does not scan unicast address ranges. VLAN boundaries, guest Wi-Fi client
+isolation, VPN routing, and firewall rules can therefore prevent discovery even
+when the two Macs are otherwise online.
+
+`StereoPairAgent` on the source Mac validates the packet's pair ID, HMAC,
+timestamp, nonce, and source IPv4 address. A valid packet supplies only a
+candidate address. The Agent still connects with `StrictHostKeyChecking=yes`
+and the pinned `HostKeyAlias=pair-remote`, then uses a fixed remote helper to
+update the client target before restarting it. Invalid, stale, replayed, or
+spoofed packets cannot execute a command or alter an endpoint.
+
+Repair attempts are limited to one every five seconds. The restart button and
+background listener share the same limiter. Discovery failures do not stop
+local audio, and the console reports a localized network outcome without
+displaying addresses, usernames, or secrets.

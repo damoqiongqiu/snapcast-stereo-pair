@@ -20,6 +20,7 @@ launch_plist="$tmp_dir/home/Library/LaunchAgents/com.snapcast.control-agent.plis
 app="$tmp_dir/home/Applications/MacBook Stereo Pair.app"
 
 [[ -x "$support_dir/bin/StereoPairAgent" ]]
+[[ -x "$support_dir/bin/SnapcastRemoteDiscovery" ]]
 [[ -x "$support_dir/bin/mac-stereo-pairctl" ]]
 [[ -x "$support_dir/setup/native-setup-helper.sh" ]]
 [[ -f "$support_dir/setup/source-root" ]]

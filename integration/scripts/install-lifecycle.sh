@@ -85,6 +85,7 @@ installation_required_assets_exist() {
   local -a files=(
     "$app_path/Contents/MacOS/MacStereoPair"
     "$support_dir/bin/StereoPairAgent"
+    "$support_dir/bin/SnapcastRemoteDiscovery"
     "$support_dir/bin/mac-stereo-pairctl"
     "$support_dir/bin/snapserver"
     "$support_dir/bin/snapclient"
@@ -100,6 +101,12 @@ installation_required_assets_exist() {
     "$support_dir/wake-recovery-local.sh"
     "$support_dir/health-marker.sh"
     "$support_dir/audio-profile.sh"
+    "$support_dir/pair-config.sh"
+    "$support_dir/pair-discovery.sh"
+    "$support_dir/pair-network-migration.sh"
+    "$support_dir/install-remote-discovery.sh"
+    "$support_dir/update-pair-addresses.sh"
+    "$support_dir/uninstall-remote.sh"
     "$launch_dir/com.snapcast.server.plist"
     "$launch_dir/com.snapcast.local-client.plist"
     "$launch_dir/com.snapcast.route.plist"
@@ -112,6 +119,10 @@ installation_required_assets_exist() {
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || return 1
   done
+  if [[ -f "$support_dir/state/remote-control.json" ]]; then
+    [[ -f "$support_dir/state/pair-discovery.json" &&
+      -f "$support_dir/state/pair-discovery-secret" ]] || return 1
+  fi
   return 0
 }
 
@@ -123,6 +134,7 @@ installation_asset_digest() {
   local -a files=(
     "$app_path/Contents/MacOS/MacStereoPair"
     "$support_dir/bin/StereoPairAgent"
+    "$support_dir/bin/SnapcastRemoteDiscovery"
     "$support_dir/bin/mac-stereo-pairctl"
     "$support_dir/bin/snapserver"
     "$support_dir/bin/snapclient"
@@ -136,6 +148,12 @@ installation_asset_digest() {
     "$support_dir/wake-recovery-local.sh"
     "$support_dir/health-marker.sh"
     "$support_dir/audio-profile.sh"
+    "$support_dir/pair-config.sh"
+    "$support_dir/pair-discovery.sh"
+    "$support_dir/pair-network-migration.sh"
+    "$support_dir/install-remote-discovery.sh"
+    "$support_dir/update-pair-addresses.sh"
+    "$support_dir/uninstall-remote.sh"
     "$launch_dir/com.snapcast.server.plist"
     "$launch_dir/com.snapcast.local-client.plist"
     "$launch_dir/com.snapcast.route.plist"
@@ -243,12 +261,17 @@ installation_release_lock() {
 backup_installation_assets() {
   local backup_dir="$1"
   local support_dir app_path launch_dir config_file remote_control audio_devices
+  local pair_discovery pair_secret pair_network ssh_known_hosts
   support_dir="$(installation_support_dir)"
   app_path="$(installation_app_path)"
   launch_dir="$(installation_launch_dir)"
   config_file="${PAIR_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/snapcast-stereo-pair/pair.env}"
   remote_control="$support_dir/state/remote-control.json"
   audio_devices="$support_dir/state/audio-devices.json"
+  pair_discovery="$support_dir/state/pair-discovery.json"
+  pair_secret="$support_dir/state/pair-discovery-secret"
+  pair_network="$support_dir/state/pair-network.json"
+  ssh_known_hosts="$support_dir/state/ssh_known_hosts"
   mkdir -p "$backup_dir/bin" "$backup_dir/setup" "$backup_dir/scripts" "$backup_dir/launchagents"
   chmod 700 "$backup_dir"
   if [[ -d "$app_path" ]]; then
@@ -261,7 +284,7 @@ backup_installation_assets() {
     ditto "$support_dir/setup" "$backup_dir/setup"
   fi
   local script
-  for script in set-mode.sh ensure-pair-routing.sh audio-levels.sh route-audio.sh wake-recovery-local.sh health-marker.sh audio-profile.sh; do
+  for script in set-mode.sh ensure-pair-routing.sh audio-levels.sh route-audio.sh wake-recovery-local.sh health-marker.sh audio-profile.sh pair-config.sh pair-discovery.sh pair-network-migration.sh install-remote-discovery.sh update-pair-addresses.sh uninstall-remote.sh; do
     [[ -f "$support_dir/$script" ]] && \
       install -m "$(stat -f '%Lp' "$support_dir/$script")" "$support_dir/$script" "$backup_dir/scripts/$script"
   done
@@ -274,6 +297,14 @@ backup_installation_assets() {
   [[ -f "$config_file" ]] && install -m 600 "$config_file" "$backup_dir/pair.env"
   [[ -f "$remote_control" ]] && install -m 600 "$remote_control" "$backup_dir/remote-control.json"
   [[ -f "$audio_devices" ]] && install -m 600 "$audio_devices" "$backup_dir/audio-devices.json"
+  [[ -f "$pair_discovery" ]] && \
+    install -m 600 "$pair_discovery" "$backup_dir/pair-discovery.json"
+  [[ -f "$pair_secret" ]] && \
+    install -m 600 "$pair_secret" "$backup_dir/pair-discovery-secret"
+  [[ -f "$pair_network" ]] && \
+    install -m 600 "$pair_network" "$backup_dir/pair-network.json"
+  [[ -f "$ssh_known_hosts" ]] && \
+    install -m 600 "$ssh_known_hosts" "$backup_dir/ssh_known_hosts"
   [[ -f "$(installation_manifest_path)" ]] && \
     install -m 600 "$(installation_manifest_path)" "$backup_dir/installation.json"
   return 0
@@ -283,12 +314,17 @@ restore_installation_assets() {
   local backup_dir="$1"
   [[ -d "$backup_dir" ]] || return 1
   local support_dir app_path launch_dir config_file remote_control audio_devices
+  local pair_discovery pair_secret pair_network ssh_known_hosts
   support_dir="$(installation_support_dir)"
   app_path="$(installation_app_path)"
   launch_dir="$(installation_launch_dir)"
   config_file="${PAIR_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/snapcast-stereo-pair/pair.env}"
   remote_control="$support_dir/state/remote-control.json"
   audio_devices="$support_dir/state/audio-devices.json"
+  pair_discovery="$support_dir/state/pair-discovery.json"
+  pair_secret="$support_dir/state/pair-discovery-secret"
+  pair_network="$support_dir/state/pair-network.json"
+  ssh_known_hosts="$support_dir/state/ssh_known_hosts"
 
   if [[ -d "$backup_dir/app" ]]; then
     rm -rf "$app_path"
@@ -304,7 +340,7 @@ restore_installation_assets() {
     ditto "$backup_dir/setup" "$support_dir/setup"
   fi
   local script
-  for script in set-mode.sh ensure-pair-routing.sh audio-levels.sh route-audio.sh wake-recovery-local.sh health-marker.sh audio-profile.sh; do
+  for script in set-mode.sh ensure-pair-routing.sh audio-levels.sh route-audio.sh wake-recovery-local.sh health-marker.sh audio-profile.sh pair-config.sh pair-discovery.sh pair-network-migration.sh install-remote-discovery.sh update-pair-addresses.sh uninstall-remote.sh; do
     if [[ -f "$backup_dir/scripts/$script" ]]; then
       install -m "$(stat -f '%Lp' "$backup_dir/scripts/$script")" \
         "$backup_dir/scripts/$script" "$support_dir/$script"
@@ -323,6 +359,14 @@ restore_installation_assets() {
     install -m 600 "$backup_dir/remote-control.json" "$remote_control"
   [[ -f "$backup_dir/audio-devices.json" ]] && \
     install -m 600 "$backup_dir/audio-devices.json" "$audio_devices"
+  [[ -f "$backup_dir/pair-discovery.json" ]] && \
+    install -m 600 "$backup_dir/pair-discovery.json" "$pair_discovery"
+  [[ -f "$backup_dir/pair-discovery-secret" ]] && \
+    install -m 600 "$backup_dir/pair-discovery-secret" "$pair_secret"
+  [[ -f "$backup_dir/pair-network.json" ]] && \
+    install -m 600 "$backup_dir/pair-network.json" "$pair_network"
+  [[ -f "$backup_dir/ssh_known_hosts" ]] && \
+    install -m 600 "$backup_dir/ssh_known_hosts" "$ssh_known_hosts"
   [[ -f "$backup_dir/installation.json" ]] && \
     install -m 600 "$backup_dir/installation.json" "$(installation_manifest_path)"
   return 0

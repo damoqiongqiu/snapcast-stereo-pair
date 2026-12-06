@@ -108,9 +108,17 @@ print "Installation action: $action"
 "$native_installer"
 
 if require_pair_config 2>/dev/null; then
-  "$local_installer"
+  SNAPCAST_SKIP_PAIR_MIGRATION=1 "$local_installer"
 else
-  PAIR_LOCAL_ONLY=1 "$local_installer"
+  PAIR_LOCAL_ONLY=1 SNAPCAST_SKIP_PAIR_MIGRATION=1 "$local_installer"
+fi
+support_dir="$(installation_support_dir)"
+if [[ -f "$support_dir/state/remote-control.json" ]]; then
+  migration_script="${SNAPCAST_PAIR_MIGRATION_SCRIPT:-$repo_root/integration/scripts/pair-network-migration.sh}"
+  if ! /bin/zsh "$migration_script"; then
+    print -u2 "Local installation completed, but remote discovery could not be installed."
+    print -u2 "Keep the pair reachable and run remote setup again."
+  fi
 fi
 if [[ "$previous_mode" == "system" &&
   -x "$(installation_support_dir)/set-mode.sh" ]]; then
