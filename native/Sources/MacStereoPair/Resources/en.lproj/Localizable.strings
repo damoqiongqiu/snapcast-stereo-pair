@@ -144,6 +144,10 @@
 "notification.routing.bodyFormat" = "%@";
 "notification.wakeRecovery.title" = "Stereo pair did not recover after wake";
 "notification.wakeRecovery.bodyFormat" = "%@ is still offline after waking.";
+"serviceRestart.label" = "Restart audio services";
+"serviceRestart.help" = "Restart the local and remote stereo audio services";
+"serviceRestart.hint" = "Restart the local and remote stereo audio services. Audio playback may pause briefly.";
+"serviceRestart.inProgress" = "Restarting background audio services…";
 "transition.inProgress" = "Switching audio paths. Playback controls are temporarily locked.";
 "advanced.open" = "Advanced diagnostics";
 "advanced.title" = "Advanced diagnostics";

@@ -70,6 +70,7 @@ The main window provides:
 - each Mac's physical output volume with normal, low, unread, and stale states;
 - live peak/RMS waveform meters and clip indication;
 - service, routing, and wake-recovery status;
+- a top-right restart button for the complete local and remote audio runtime;
 - an advanced sheet for logs, redacted export, versions, diagnostics, and
   allowlisted service restarts.
 
@@ -184,6 +185,11 @@ manifest digest. The secret remains in a separate owner-only file.
 
 The service maintenance action accepts only the fixed runtime LaunchAgent IDs.
 The protocol never accepts an executable path or shell fragment.
+
+The top-right restart button runs the fixed full-pair restart action. It is
+available only while the console is idle in stereo-pair mode, shows progress
+while the local socket and remote helper are working, and refreshes health
+afterward. It does not expose arbitrary service names or commands.
 
 ## 6. Languages and Accessibility
 

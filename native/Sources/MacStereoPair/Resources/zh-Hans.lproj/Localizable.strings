@@ -144,6 +144,10 @@
 "notification.routing.bodyFormat" = "%@";
 "notification.wakeRecovery.title" = "立体声配对未能在唤醒后恢复";
 "notification.wakeRecovery.bodyFormat" = "唤醒后 %@ 仍然离线。";
+"serviceRestart.label" = "重启后台音频服务";
+"serviceRestart.help" = "重启本机和远端的立体声音频服务";
+"serviceRestart.hint" = "重启本机和远端的立体声音频服务。音频播放可能会短暂中断。";
+"serviceRestart.inProgress" = "正在重启后台音频服务…";
 "transition.inProgress" = "正在切换音频路径，播放控制暂时锁定。";
 "advanced.open" = "高级诊断";
 "advanced.title" = "高级诊断";

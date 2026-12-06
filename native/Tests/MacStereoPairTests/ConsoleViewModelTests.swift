@@ -158,6 +158,80 @@ final class ConsoleViewModelTests: XCTestCase {
         XCTAssertEqual(restartedServices, ["com.snapcast.splitter"])
     }
 
+    func testManualServiceRestartUsesFullPairRestartAndRefreshesHealth() async {
+        let transport = RestartPairTransport(remoteWarning: nil)
+        let model = ConsoleViewModel(transport: transport)
+        model.apply(snapshot: .healthy)
+
+        await model.restartServices()
+
+        let restartRequests = await transport.restartRequests()
+        let snapshotRequests = await transport.snapshotRequests()
+        XCTAssertEqual(restartRequests, 1)
+        XCTAssertEqual(snapshotRequests, 1)
+        XCTAssertFalse(model.isRestartingServices)
+    }
+
+    func testManualServiceRestartDisplaysRemoteWarning() async {
+        let warning = "Remote mode change failed"
+        let transport = RestartPairTransport(remoteWarning: warning)
+        let model = ConsoleViewModel(transport: transport)
+        model.apply(snapshot: .healthy)
+
+        await model.restartServices()
+
+        XCTAssertEqual(model.message, warning)
+    }
+
+    func testManualServiceRestartPreservesAgentErrorAfterRefresh() async {
+        let agentError = "Restart failed"
+        let transport = RestartPairTransport(agentError: agentError)
+        let model = ConsoleViewModel(transport: transport)
+        model.apply(snapshot: .healthy)
+
+        await model.restartServices()
+
+        XCTAssertEqual(model.message, agentError)
+    }
+
+    func testManualServiceRestartIsAvailableOnlyInIdleSnapcastMode() {
+        let snapcast = ConsoleViewModel(transport: FixtureTransport())
+        snapcast.apply(snapshot: .healthy)
+        XCTAssertTrue(snapcast.canRestartServices)
+
+        let transitioning = ConsoleViewModel(transport: FixtureTransport())
+        transitioning.apply(snapshot: .transitioning)
+        XCTAssertFalse(transitioning.canRestartServices)
+
+        let system = ConsoleViewModel(transport: FixtureTransport())
+        system.apply(snapshot: .system)
+        XCTAssertFalse(system.canRestartServices)
+    }
+
+    func testManualServiceRestartDoesNotSendOutsideIdleSnapcastMode() async {
+        let systemTransport = RestartPairTransport()
+        let system = ConsoleViewModel(transport: systemTransport)
+        system.apply(snapshot: .system)
+        await system.restartServices()
+        let systemRequests = await systemTransport.restartRequests()
+        XCTAssertEqual(systemRequests, 0)
+
+        let transitioningTransport = RestartPairTransport()
+        let transitioning = ConsoleViewModel(transport: transitioningTransport)
+        transitioning.apply(snapshot: .transitioning)
+        await transitioning.restartServices()
+        let transitioningRequests = await transitioningTransport.restartRequests()
+        XCTAssertEqual(transitioningRequests, 0)
+
+        let busyTransport = RestartPairTransport()
+        let busy = ConsoleViewModel(transport: busyTransport)
+        busy.apply(snapshot: .healthy)
+        busy.isWorking = true
+        await busy.restartServices()
+        let busyRequests = await busyTransport.restartRequests()
+        XCTAssertEqual(busyRequests, 0)
+    }
+
     func testHardwareVolumeRefreshRequestsAgentAndReloadsSnapshot() async {
         let transport = HardwareVolumeRefreshTransport(snapshot: .healthy)
         let model = ConsoleViewModel(transport: transport)
@@ -436,6 +510,45 @@ private actor ServiceRestartRecorder {
 
     func append(_ value: String) {
         values.append(value)
+    }
+}
+
+private actor RestartPairTransport: ControlTransport {
+    private let remoteWarning: String?
+    private let agentError: String?
+    private var restarts = 0
+    private var snapshots = 0
+
+    init(remoteWarning: String? = nil, agentError: String? = nil) {
+        self.remoteWarning = remoteWarning
+        self.agentError = agentError
+    }
+
+    func request(_ request: ControlRequest) async throws -> ControlEvent {
+        switch request {
+        case .restartPair(let requestId):
+            restarts += 1
+            if let agentError {
+                return .error(requestId: requestId, message: agentError)
+            }
+            return .modeChanged(
+                requestId: requestId,
+                result: ModeTransitionResult(mode: .snapcast, remoteWarning: remoteWarning)
+            )
+        case .snapshot:
+            snapshots += 1
+            return .snapshot(.healthy)
+        default:
+            return .success(requestId: request.requestId)
+        }
+    }
+
+    func restartRequests() -> Int {
+        restarts
+    }
+
+    func snapshotRequests() -> Int {
+        snapshots
     }
 }
 

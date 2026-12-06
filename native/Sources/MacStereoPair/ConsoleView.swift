@@ -50,6 +50,30 @@ struct ConsoleView: View {
                     LanguageMenu()
 
                     Button {
+                        Task { await model.restartServices() }
+                    } label: {
+                        ZStack {
+                            Circle().fill(Theme.raised)
+                            if model.isRestartingServices {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                        }
+                        .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.canRestartServices)
+                    .opacity(model.canRestartServices ? 1 : 0.45)
+                    .help(language.text("serviceRestart.help"))
+                    .accessibilityLabel(Text(
+                        verbatim: language.text("serviceRestart.label")
+                    ))
+                    .accessibilityHint(language.text("serviceRestart.hint"))
+
+                    Button {
                         showsAdvanced = true
                     } label: {
                         Image(systemName: "waveform.badge.magnifyingglass")
@@ -96,7 +120,11 @@ struct ConsoleView: View {
                 HStack(spacing: 9) {
                     ProgressView()
                         .controlSize(.small)
-                    Text(verbatim: language.text("transition.inProgress"))
+                    Text(verbatim: language.text(
+                        model.isRestartingServices
+                            ? "serviceRestart.inProgress"
+                            : "transition.inProgress"
+                    ))
                         .font(.caption)
                     Spacer()
                 }

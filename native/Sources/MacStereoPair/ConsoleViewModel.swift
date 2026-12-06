@@ -17,6 +17,7 @@ final class ConsoleViewModel: ObservableObject {
     @Published var message: String?
     @Published var messageLocalizationKey: String?
     @Published private(set) var isRefreshingHardwareVolume = false
+    @Published private(set) var isRestartingServices = false
     @Published private(set) var connectionState: AgentConnectionState = .failed
     @Published private(set) var isVolumeInteractionActive = false
     let menuBar = MenuBarStatus()
@@ -44,6 +45,7 @@ final class ConsoleViewModel: ObservableObject {
     var isSnapcast: Bool { snapshot?.mode == .snapcast }
     var healthy: Bool { snapshot?.health == .healthy }
     var canChangeMode: Bool { !isWorking && snapshot?.mode != .transitioning }
+    var canRestartServices: Bool { !isWorking && snapshot?.mode == .snapcast }
     var showsTransition: Bool { isWorking || snapshot?.mode == .transitioning }
     var showsWarning: Bool {
         guard let snapshot else { return true }
@@ -156,6 +158,43 @@ final class ConsoleViewModel: ObservableObject {
         }
         message = pendingMessage
         messageLocalizationKey = pendingKey
+    }
+
+    func restartServices() async {
+        guard canRestartServices else { return }
+        isWorking = true
+        isRestartingServices = true
+        message = nil
+        updateMenuBarStatus()
+        defer {
+            isRestartingServices = false
+            isWorking = false
+            updateMenuBarStatus()
+        }
+
+        do {
+            let event = try await transport.request(
+                .restartPair(requestId: UUID().uuidString)
+            )
+            var agentError: String?
+            var warning: String?
+            switch event {
+            case .modeChanged(_, let result):
+                warning = result.remoteWarning
+            case .error(_, let error):
+                agentError = error
+            default:
+                agentError = "The Agent returned an unexpected restart response."
+            }
+            await refresh()
+            if connectionState == .connected {
+                message = agentError ?? warning
+            }
+        } catch {
+            connectionState = .failed
+            updateMenuBarStatus()
+            message = error.localizedDescription
+        }
     }
 
     func setVolume(_ side: ChannelStatus, percent: Int) async {
