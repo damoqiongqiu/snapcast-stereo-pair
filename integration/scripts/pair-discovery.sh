@@ -147,6 +147,7 @@ pair_discovery_pin_remote_key() {
   }
 
   if ! normalized="$(print -r -- "$remote_keys" | awk '
+    /^#/ { next }
     NF == 0 { bad = 1; next }
     NF != 3 { bad = 1; next }
     $1 != "127.0.0.1" { bad = 1; next }

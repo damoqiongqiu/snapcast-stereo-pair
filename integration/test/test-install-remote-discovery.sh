@@ -255,7 +255,9 @@ EOF
 chmod 755 "$fake_bin/scp"
 
 cat > "$tmp_dir/remote-keys" <<'EOF'
+# 127.0.0.1:22 SSH-2.0-OpenSSH_9.8
 127.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeRemoteHostKeyMaterial123456
+# 127.0.0.1:22 SSH-2.0-OpenSSH_9.8
 127.0.0.1 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIFakeRemoteKey
 EOF
 known_hosts="$tmp_dir/known_hosts"
@@ -265,6 +267,7 @@ export FAKE_SSH_LOG="$tmp_dir/ssh.log"
 pair_discovery_pin_remote_key "tester@legacy.remote" "$known_hosts"
 [[ "$(stat -f '%Lp' "$known_hosts")" == "600" ]]
 [[ "$(awk '$1 != "pair-remote" { bad=1 } END { print bad+0 }' "$known_hosts")" == "0" ]]
+[[ "$(wc -l < "$known_hosts" | tr -d ' ')" == "2" ]]
 
 stage_dir="$tmp_dir/install-stage"
 mkdir -p "$stage_dir/bin"
