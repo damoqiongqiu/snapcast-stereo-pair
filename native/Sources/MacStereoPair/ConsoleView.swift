@@ -129,7 +129,7 @@ struct ConsoleView: View {
             MasterControl(model: model)
             StatusBus(model: model)
 
-            if let message = model.message {
+            if let message = model.displayedMessage(language: language) {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(Theme.amber)

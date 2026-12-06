@@ -21,6 +21,7 @@ final class LocalizationTests: XCTestCase {
             "systemVolume.",
             "latency.",
             "error.",
+            "network.",
             "setup.",
             "accessibility."
         ]
@@ -31,6 +32,19 @@ final class LocalizationTests: XCTestCase {
                 "Missing localization category: \(prefix)"
             )
         }
+
+        let networkKeys: Set<String> = [
+            "network.unchanged",
+            "network.migrated",
+            "network.sourceAddressChanged",
+            "network.remoteAddressChanged",
+            "network.remoteUnavailable",
+            "network.authenticationFailed",
+            "network.hostKeyMismatch",
+            "network.configurationError",
+            "network.permissionDenied"
+        ]
+        XCTAssertTrue(networkKeys.isSubset(of: Set(strings.keys)))
     }
 
     private func loadStrings(language: String) throws -> [String: String] {

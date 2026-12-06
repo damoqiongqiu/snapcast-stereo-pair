@@ -127,6 +127,15 @@
 "setup.openConsole" = "Open console";
 "error.agentUnavailable" = "The stereo control Agent is unavailable.";
 "error.commandFailed" = "The command could not be completed.";
+"network.unchanged" = "The remote Mac is reachable and the pair network is unchanged.";
+"network.migrated" = "The remote Mac was rediscovered and its pair endpoint was updated.";
+"network.sourceAddressChanged" = "This Mac's LAN address changed; the remote pair endpoint was updated.";
+"network.remoteAddressChanged" = "The remote Mac was found at a new address and its pair endpoint was updated.";
+"network.remoteUnavailable" = "The remote Mac could not be reached. Local audio switching continued normally.";
+"network.authenticationFailed" = "The remote Mac rejected the pair. Run remote setup again.";
+"network.hostKeyMismatch" = "The remote Mac's SSH identity does not match the pinned key. Verify it before continuing.";
+"network.configurationError" = "The remote pair configuration is invalid. Run remote setup again.";
+"network.permissionDenied" = "macOS denied local network access. Allow network access for the stereo pair app and Agent.";
 "notification.serviceFailure.title" = "Audio service needs attention";
 "notification.serviceFailure.bodyFormat" = "%@ stopped unexpectedly.";
 "notification.channelOffline.title" = "One side of the pair is offline";

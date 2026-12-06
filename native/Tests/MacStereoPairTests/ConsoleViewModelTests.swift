@@ -243,6 +243,128 @@ final class ConsoleViewModelTests: XCTestCase {
         XCTAssertTrue(system.showsChannelControls)
         XCTAssertEqual(system.snapshot?.health, .disabled)
     }
+
+    func testAddressChangeDisplaysLocalizedNetworkMessage() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .sourceAddressChanged)
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.messageLocalizationKey, "network.sourceAddressChanged")
+        XCTAssertEqual(
+            model.displayedMessage(language: englishLanguage()),
+            englishLanguage().text("network.sourceAddressChanged")
+        )
+    }
+
+    func testMigratedDisplaysTheSuccessfulNetworkMessage() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .migrated)
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.messageLocalizationKey, "network.migrated")
+    }
+
+    func testAuthenticationFailureDisplaysLocalizedWarning() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .pairAuthenticationFailed)
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.messageLocalizationKey, "network.authenticationFailed")
+        XCTAssertNil(model.message)
+    }
+
+    func testHostKeyMismatchDisplaysActionableSecurityWarning() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .hostKeyMismatch)
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.messageLocalizationKey, "network.hostKeyMismatch")
+        XCTAssertTrue(model.canChangeMode)
+        let message = model.displayedMessage(language: englishLanguage())
+        XCTAssertTrue(message?.localizedCaseInsensitiveContains("identity") == true)
+    }
+
+    func testUnavailableBroadcastDisplaysLocalizedMessage() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .remoteUnavailable)
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.messageLocalizationKey, "network.remoteUnavailable")
+        XCTAssertNotNil(model.displayedMessage(language: englishLanguage()))
+    }
+
+    func testUnchangedRestartClearsThePreviousNetworkMessage() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(outcome: .unchanged)
+        )
+        model.message = "Previous message"
+        model.messageLocalizationKey = "network.remoteUnavailable"
+
+        await model.setMode(.snapcast)
+
+        XCTAssertNil(model.message)
+        XCTAssertNil(model.messageLocalizationKey)
+    }
+
+    func testAgentErrorWinsAfterSnapshotRefresh() async {
+        let model = ConsoleViewModel(
+            transport: ModeResultTransport(
+                outcome: .sourceAddressChanged,
+                error: "Remote restart failed"
+            )
+        )
+
+        await model.setMode(.snapcast)
+
+        XCTAssertEqual(model.message, "Remote restart failed")
+        XCTAssertNil(model.messageLocalizationKey)
+    }
+
+    private func englishLanguage() -> AppLanguage {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        return AppLanguage(defaults: defaults)
+    }
+}
+
+private actor ModeResultTransport: ControlTransport {
+    let outcome: PairNetworkOutcome
+    let error: String?
+
+    init(outcome: PairNetworkOutcome, error: String? = nil) {
+        self.outcome = outcome
+        self.error = error
+    }
+
+    func request(_ request: ControlRequest) async throws -> ControlEvent {
+        switch request {
+        case .setAudioMode(let requestId, let mode):
+            if let error {
+                return .error(requestId: requestId, message: error)
+            }
+            return .modeChanged(
+                requestId: requestId,
+                result: ModeTransitionResult(
+                    mode: mode,
+                    remoteWarning: nil,
+                    networkOutcome: outcome
+                )
+            )
+        case .snapshot:
+            return .snapshot(.healthy)
+        default:
+            return .success(requestId: request.requestId)
+        }
+    }
 }
 
 private struct FixtureTransport: ControlTransport {

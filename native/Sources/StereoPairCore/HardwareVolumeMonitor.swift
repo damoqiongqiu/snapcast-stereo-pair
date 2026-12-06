@@ -138,16 +138,15 @@ public actor HardwareVolumeMonitor {
         do {
             let result = try await runner.run(
                 executable: "/usr/bin/ssh",
-                arguments: [
-                    "-o", "BatchMode=yes",
-                    "-o", "ConnectTimeout=3",
-                    "-o", "ServerAliveInterval=2",
-                    "-o", "ServerAliveCountMax=2",
-                    "\(configuration.user)@\(configuration.host)",
+                arguments: PinnedSSHArguments(
+                    user: configuration.user,
+                    host: configuration.host,
+                    supportDirectory: supportDirectory
+                ).arguments(remoteCommand: [
                     readerPath,
                     "get",
                     uid
-                ],
+                ]),
                 environment: [:],
                 timeout: 8
             )

@@ -127,6 +127,15 @@
 "setup.openConsole" = "打开控制台";
 "error.agentUnavailable" = "立体声控制服务当前不可用。";
 "error.commandFailed" = "命令未能完成。";
+"network.unchanged" = "远端 Mac 可访问，配对网络状态没有变化。";
+"network.migrated" = "已重新发现远端 Mac，并更新了配对端点。";
+"network.sourceAddressChanged" = "本机局域网地址已变化，远端配对端点已同步更新。";
+"network.remoteAddressChanged" = "已在新地址找到远端 Mac，并更新了配对端点。";
+"network.remoteUnavailable" = "暂时无法连接远端 Mac；本机音频切换已正常完成。";
+"network.authenticationFailed" = "远端 Mac 拒绝了配对请求，请重新执行远端设置。";
+"network.hostKeyMismatch" = "远端 Mac 的 SSH 身份与固定密钥不一致，请在继续前核实。";
+"network.configurationError" = "远端配对配置无效，请重新执行远端设置。";
+"network.permissionDenied" = "macOS 拒绝了局域网访问，请为立体声配对应用和控制服务允许网络访问。";
 "notification.serviceFailure.title" = "音频服务需要注意";
 "notification.serviceFailure.bodyFormat" = "%@ 意外停止。";
 "notification.channelOffline.title" = "配对的一侧离线";

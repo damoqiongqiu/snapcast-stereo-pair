@@ -1,17 +1,59 @@
 import Foundation
 import StereoPairCore
 
+let supportDirectory = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/Snapcast")
 let socketURL =
     if let override = ProcessInfo.processInfo.environment["SNAPCAST_CONTROL_SOCKET"] {
         URL(fileURLWithPath: override)
     } else {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Snapcast/run/control.sock")
+        supportDirectory.appendingPathComponent("run/control.sock")
     }
 let runtime = AgentRuntime()
-let modeCoordinator = ModeCoordinator()
 let snapserver = SnapserverClient()
 let commandRunner = SystemCommandRunner()
+let discoveryHealth = PairDiscoveryHealth()
+let remoteRepairer = RemoteEndpointRepairer(
+    runner: commandRunner,
+    supportDirectory: supportDirectory,
+    localAddress: { candidate in
+        await LocalIPv4Resolver(runner: commandRunner)
+            .address(routingTo: candidate)
+    }
+)
+let networkRecovery = PairNetworkRecovery(
+    repairer: remoteRepairer,
+    health: discoveryHealth,
+    now: Date.init
+)
+let modeCoordinator = ModeCoordinator(
+    runner: commandRunner,
+    supportDirectory: supportDirectory,
+    networkRecovery: networkRecovery
+)
+
+var discoveryListener: PairDiscoveryListener?
+do {
+    let credentials = try PairDiscoveryCredentials.load(
+        from: supportDirectory.appendingPathComponent("state")
+    )
+    await discoveryHealth.clear(.discoveryConfigurationInvalid)
+    let listener = PairDiscoveryListener(
+        socket: try SystemPairDiscoverySocket(port: 47824),
+        credentials: credentials,
+        onAnnouncement: { announcement in
+            await networkRecovery.receive(announcement)
+        },
+        now: Date.init
+    )
+    try await listener.start()
+    discoveryListener = listener
+    await discoveryHealth.clear(.discoverySocketUnavailable)
+} catch is PairDiscoveryListenerError {
+    await discoveryHealth.record(.discoverySocketUnavailable)
+} catch {
+    await discoveryHealth.record(.discoveryConfigurationInvalid)
+}
 
 final class SnapshotStore: @unchecked Sendable {
     private let lock = NSLock()
@@ -49,7 +91,12 @@ let store = SnapshotStore()
 
 func updateSnapshot() async {
     let snapshot = await runtime.snapshot()
-    store.set(snapshot)
+    store.set(
+        PairDiscoverySnapshotPolicy.apply(
+            await discoveryHealth.issues(),
+            to: snapshot
+        )
+    )
 }
 
 func cachedSnapshot() -> RuntimeSnapshot {

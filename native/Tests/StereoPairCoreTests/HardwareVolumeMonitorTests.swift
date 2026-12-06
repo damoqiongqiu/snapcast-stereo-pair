@@ -100,6 +100,38 @@ final class HardwareVolumeMonitorTests: XCTestCase {
         XCTAssertEqual(sshRequests, 0)
     }
 
+    func testRemoteVolumeReadUsesPinnedHostAfterAddressMigration() async throws {
+        let directory = try makeConfiguration(leftIsRemote: true)
+        let migratedRemote = """
+        {
+          "user": "tester",
+          "host": "192.0.2.25",
+          "helperPath": "/tmp/snapcast-test/.snapcast-remote-mode",
+          "volumeReaderPath": "/tmp/snapcast-test/.snapcast-volume"
+        }
+        """
+        try Data(migratedRemote.utf8).write(
+            to: directory.appendingPathComponent("state/remote-control.json")
+        )
+        let runner = HardwareVolumeRecordingRunner()
+        let monitor = HardwareVolumeMonitor(
+            supportDirectory: directory,
+            runner: runner
+        )
+
+        _ = await monitor.refresh()
+
+        let invocation = await runner.sshInvocation()
+        XCTAssertEqual(invocation?.executable, "/usr/bin/ssh")
+        XCTAssertTrue(invocation?.arguments.contains("tester@192.0.2.25") == true)
+        XCTAssertTrue(invocation?.arguments.contains("HostKeyAlias=pair-remote") == true)
+        XCTAssertTrue(
+            invocation?.arguments.contains(
+                "UserKnownHostsFile=\(directory.appendingPathComponent("state/ssh_known_hosts").path)"
+            ) == true
+        )
+    }
+
     private func makeConfiguration(leftIsRemote: Bool) throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -177,5 +209,31 @@ private actor HardwareVolumeCommandCounter {
 
     func sshRequests() -> Int {
         sshCount
+    }
+}
+
+private actor HardwareVolumeRecordingRunner: CommandRunning {
+    struct Invocation: Equatable, Sendable {
+        let executable: String
+        let arguments: [String]
+    }
+
+    private var sshInvocations: [Invocation] = []
+
+    func run(
+        executable: String,
+        arguments: [String],
+        environment: [String: String],
+        timeout: TimeInterval
+    ) async throws -> CommandResult {
+        if executable == "/usr/bin/ssh" {
+            sshInvocations.append(Invocation(executable: executable, arguments: arguments))
+            return CommandResult(status: 0, stdout: "98.00\n", stderr: "")
+        }
+        return CommandResult(status: 0, stdout: "99.00\n", stderr: "")
+    }
+
+    func sshInvocation() -> Invocation? {
+        sshInvocations.first
     }
 }

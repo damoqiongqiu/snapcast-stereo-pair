@@ -11,7 +11,7 @@ struct UnixControlTransport: ControlTransport {
     func request(_ request: ControlRequest) async throws -> ControlEvent {
         let timeout: TimeInterval = switch request {
         case .setAudioMode, .restartPair:
-            45
+            60
         case .refreshHardwareVolume:
             20
         case .restartService:

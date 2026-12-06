@@ -15,6 +15,7 @@ final class ConsoleViewModel: ObservableObject {
     @Published var snapshot: RuntimeSnapshot?
     @Published var isWorking = false
     @Published var message: String?
+    @Published var messageLocalizationKey: String?
     @Published private(set) var isRefreshingHardwareVolume = false
     @Published private(set) var connectionState: AgentConnectionState = .failed
     @Published private(set) var isVolumeInteractionActive = false
@@ -102,12 +103,14 @@ final class ConsoleViewModel: ObservableObject {
                 connectionState = .connected
                 updateMenuBarStatus()
                 message = nil
+                messageLocalizationKey = nil
             }
         } catch {
             guard generation == refreshGeneration else { return }
             connectionState = .failed
             updateMenuBarStatus()
             message = error.localizedDescription
+            messageLocalizationKey = nil
         }
     }
 
@@ -129,19 +132,30 @@ final class ConsoleViewModel: ObservableObject {
             isWorking = false
             updateMenuBarStatus()
         }
+        var pendingMessage: String?
+        var pendingKey: String?
         do {
             let event = try await transport.request(
                 .setAudioMode(requestId: UUID().uuidString, audioMode: mode)
             )
             if case .error(_, let error) = event {
-                message = error
+                pendingMessage = error
             } else if case .modeChanged(_, let result) = event {
-                message = result.remoteWarning
+                pendingMessage = result.remoteWarning
+                pendingKey = Self.networkLocalizationKey(
+                    for: result.networkOutcome
+                )
             }
-            await refresh()
         } catch {
-            message = error.localizedDescription
+            pendingMessage = error.localizedDescription
         }
+        await refresh()
+        guard connectionState != .failed else {
+            messageLocalizationKey = nil
+            return
+        }
+        message = pendingMessage
+        messageLocalizationKey = pendingKey
     }
 
     func setVolume(_ side: ChannelStatus, percent: Int) async {
@@ -274,6 +288,41 @@ final class ConsoleViewModel: ObservableObject {
             connectionState = .failed
             updateMenuBarStatus()
             message = error.localizedDescription
+        }
+    }
+
+    func displayedMessage(language: AppLanguage) -> String? {
+        if let message {
+            return message
+        }
+        if let messageLocalizationKey {
+            return language.text(messageLocalizationKey)
+        }
+        return nil
+    }
+
+    private static func networkLocalizationKey(
+        for outcome: PairNetworkOutcome?
+    ) -> String? {
+        switch outcome {
+        case .migrated:
+            "network.migrated"
+        case .sourceAddressChanged:
+            "network.sourceAddressChanged"
+        case .remoteAddressChanged:
+            "network.remoteAddressChanged"
+        case .remoteUnavailable:
+            "network.remoteUnavailable"
+        case .pairAuthenticationFailed:
+            "network.authenticationFailed"
+        case .hostKeyMismatch:
+            "network.hostKeyMismatch"
+        case .configurationError:
+            "network.configurationError"
+        case .networkPermissionDenied:
+            "network.permissionDenied"
+        case .unchanged, nil:
+            nil
         }
     }
 
