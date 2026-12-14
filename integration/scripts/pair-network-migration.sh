@@ -184,6 +184,21 @@ fi
 }
 install -m 755 "$discovery_source" "$upload_dir/bin/SnapcastRemoteDiscovery"
 
+client_source="${SNAPCAST_CLIENT_SOURCE:-}"
+if [[ -z "$client_source" &&
+  -x "$support_dir/bin/snapclient" ]]; then
+  client_source="$support_dir/bin/snapclient"
+fi
+if [[ -z "$client_source" &&
+  -x "$repo_root/.build/bin/snapclient" ]]; then
+  client_source="$repo_root/.build/bin/snapclient"
+fi
+[[ -n "$client_source" && -x "$client_source" && ! -L "$client_source" ]] || {
+  print -u2 "Snapclient executable is unavailable."
+  exit 1
+}
+install -m 755 "$client_source" "$upload_dir/bin/snapclient"
+
 PAIR_RENDER_HOME="$remote_home" \
 PAIR_RENDER_HOMEBREW_BIN="$remote_brew_bin" \
 render_pair_template \
@@ -239,7 +254,8 @@ fi
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 /usr/bin/jq \
   --arg host "$remote_address" \
-  '.host = $host' \
+  --arg helperPath "$remote_support/remote-endpoint.sh" \
+  '.host = $host | .helperPath = $helperPath' \
   "$remote_control" > "$local_stage/remote-control.json"
 pair_id="$(/usr/bin/jq -er '.pairId' "$local_stage/pair-discovery.json")"
 /usr/bin/jq -n \

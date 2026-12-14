@@ -279,7 +279,8 @@ stage_dir="$tmp_dir/install-stage"
 mkdir -p "$stage_dir/bin"
 chmod 700 "$stage_dir"
 cp "$fake_bin/SnapcastRemoteDiscovery" "$stage_dir/bin/SnapcastRemoteDiscovery"
-chmod 755 "$stage_dir/bin/SnapcastRemoteDiscovery"
+cp "$support_dir/bin/snapclient" "$stage_dir/bin/snapclient"
+chmod 755 "$stage_dir/bin/SnapcastRemoteDiscovery" "$stage_dir/bin/snapclient"
 PAIR_RENDER_HOME="$remote_home" \
 PAIR_RENDER_HOMEBREW_BIN="/opt/homebrew/bin" \
 render_pair_template \
@@ -307,6 +308,8 @@ install -m 600 "$state_dir/remote-server.json" "$stage_dir/remote-server.json"
 cp "$repo_root/integration/scripts/install-remote-discovery.sh" \
   "$stage_dir/install-remote-discovery.sh"
 chmod 755 "$stage_dir/install-remote-discovery.sh"
+mkdir -p "$remote_support/bin"
+print -r -- stale > "$remote_support/bin/snapclient"
 export FAKE_LAUNCHCTL_FAIL_ONCE_LABEL="com.snapcast.remote-client"
 export FAKE_LAUNCHCTL_FAIL_ONCE_STATE="$tmp_dir/launchctl-bootstrap-retried"
 REMOTE_CLIENT_ID="stereo-remote" \
@@ -318,6 +321,8 @@ LAUNCHCTL_BIN="$fake_bin/launchctl" \
 [[ "$(grep -c "bootstrap gui/.*com.snapcast.remote-client" "$FAKE_LAUNCHCTL_LOG")" -ge 2 ]]
 unset FAKE_LAUNCHCTL_FAIL_ONCE_LABEL FAKE_LAUNCHCTL_FAIL_ONCE_STATE
 [[ -x "$remote_support/bin/SnapcastRemoteDiscovery" ]]
+[[ -x "$remote_support/bin/snapclient" ]]
+diff -q "$stage_dir/bin/snapclient" "$remote_support/bin/snapclient"
 [[ -x "$remote_support/remote-client-launch.sh" ]]
 [[ -x "$remote_support/remote-endpoint.sh" ]]
 [[ "$(stat -f '%Lp' "$remote_support/state/pair-discovery.json")" == "600" ]]
@@ -439,6 +444,10 @@ export SNAPCAST_SCP_BIN="$fake_bin/scp"
 export SNAPCAST_DISCOVERY_BIN="$fake_bin/SnapcastRemoteDiscovery"
 "$repo_root/integration/scripts/pair-network-migration.sh"
 jq -e '.host == "192.0.2.20" and .user == "tester"' \
+  "$state_dir/remote-control.json" >/dev/null
+jq -e --arg helperPath \
+  "$remote_home/Library/Application Support/Snapcast/remote-endpoint.sh" \
+  '.helperPath == $helperPath' \
   "$state_dir/remote-control.json" >/dev/null
 jq -e --arg pairId "$(jq -r '.pairId' "$state_dir/pair-discovery.json")" \
   '.schemaVersion == 1
