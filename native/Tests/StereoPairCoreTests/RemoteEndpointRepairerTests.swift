@@ -26,16 +26,10 @@ final class RemoteEndpointRepairerTests: XCTestCase {
         XCTAssertTrue(call.arguments.contains("HostKeyAlias=pair-remote"))
         XCTAssertTrue(call.arguments.contains("GlobalKnownHostsFile=/dev/null"))
         XCTAssertTrue(call.arguments.contains("tester@192.0.2.11"))
-        XCTAssertEqual(
-            call.arguments.suffix(5),
-            [
-                "tester@192.0.2.11",
-                "/bin/zsh",
-                "/opt/Snapcast Remote/helper.zsh",
-                "set-server",
-                "192.0.2.10"
-            ]
-        )
+        XCTAssertEqual(call.arguments.suffix(2), [
+            "tester@192.0.2.11",
+            "'/bin/zsh' '/opt/Snapcast Remote/helper.zsh' 'set-server' '192.0.2.10'"
+        ])
 
         let networkURL = directory.appendingPathComponent("state/pair-network.json")
         let state = try decodeState(networkURL)
@@ -87,13 +81,27 @@ final class RemoteEndpointRepairerTests: XCTestCase {
             "UserKnownHostsFile=\"\(directory.path)/state/ssh_known_hosts\""
         ))
         XCTAssertTrue(arguments.contains("HostKeyAlias=pair-remote"))
-        XCTAssertEqual(arguments.suffix(4), [
+        XCTAssertEqual(arguments.suffix(2), [
             "tester@192.0.2.11",
-            "/bin/zsh",
-            "/tmp/helper with spaces.zsh",
-            "status"
+            "'/bin/zsh' '/tmp/helper with spaces.zsh' 'status'"
         ])
         XCTAssertFalse(arguments.contains("-c"))
+    }
+
+    func testPinnedSSHArgumentsQuoteSingleQuotesInRemoteCommand() {
+        let arguments = PinnedSSHArguments(
+            user: "tester",
+            host: "192.0.2.11",
+            supportDirectory: URL(fileURLWithPath: "/tmp/Support")
+        ).arguments(remoteCommand: [
+            "/tmp/helper's with spaces.zsh",
+            "status"
+        ])
+
+        XCTAssertEqual(
+            arguments.last,
+            "'/tmp/helper'\\''s with spaces.zsh' 'status'"
+        )
     }
 
     func testSSHFailureLeavesNetworkAndRemoteStateUnchanged() async throws {

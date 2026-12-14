@@ -6,6 +6,7 @@ stage_dir="${SNAPCAST_STAGING_DIR:-}"
 launchctl_bin="${LAUNCHCTL_BIN:-/bin/launchctl}"
 uid="$(id -u)"
 created_stage=false
+temporary_client=""
 
 state_dir="$support_dir/state"
 bin_dir="$support_dir/bin"
@@ -16,6 +17,9 @@ fi
 launch_dir="${SNAPCAST_LAUNCH_DIR:-$remote_home/Library/LaunchAgents}"
 
 cleanup() {
+  if [[ -n "$temporary_client" ]]; then
+    rm -f "$temporary_client"
+  fi
   if [[ "$created_stage" == "true" ]]; then
     rm -rf "$stage_dir"
   fi
@@ -104,6 +108,7 @@ fi
 require_owned_directory "$stage_dir"
 
 discovery_source="$stage_dir/bin/SnapcastRemoteDiscovery"
+client_source="$stage_dir/bin/snapclient"
 wrapper_source="$stage_dir/remote-client-launch.sh"
 endpoint_source="$stage_dir/remote-endpoint.sh"
 client_plist_source="$stage_dir/remote-client.plist"
@@ -114,13 +119,15 @@ target_source="$stage_dir/remote-server.json"
 
 for file in \
   "$discovery_source" \
+  "$client_source" \
   "$wrapper_source" \
   "$endpoint_source" \
   "$client_plist_source" \
   "$discovery_plist_source"; do
   require_staged_file "$file"
 done
-[[ -x "$discovery_source" && -x "$wrapper_source" && -x "$endpoint_source" ]] ||
+[[ -x "$discovery_source" && -x "$client_source" &&
+  -x "$wrapper_source" && -x "$endpoint_source" ]] ||
   fail "Remote discovery executables are not executable."
 
 /bin/zsh -n "$wrapper_source" ||
@@ -178,6 +185,10 @@ chmod 700 "$state_dir"
 chmod 755 "$bin_dir"
 
 install -m 755 "$discovery_source" "$bin_dir/SnapcastRemoteDiscovery"
+temporary_client="$bin_dir/.snapclient.$$"
+install -m 755 "$client_source" "$temporary_client"
+mv -f "$temporary_client" "$bin_dir/snapclient"
+temporary_client=""
 install -m 755 "$wrapper_source" "$support_dir/remote-client-launch.sh"
 install -m 755 "$endpoint_source" "$support_dir/remote-endpoint.sh"
 install -m 600 "$metadata_source" "$state_dir/pair-discovery.json"

@@ -12,7 +12,10 @@ public struct PinnedSSHArguments: Sendable {
     }
 
     public func arguments(remoteCommand: [String]) -> [String] {
-        [
+        let command = remoteCommand
+            .map(Self.shellQuote)
+            .joined(separator: " ")
+        return [
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=3",
             "-o", "ServerAliveInterval=2",
@@ -21,8 +24,9 @@ public struct PinnedSSHArguments: Sendable {
             "-o", "GlobalKnownHostsFile=/dev/null",
             "-o", "UserKnownHostsFile=\"\(escapedKnownHostsPath)\"",
             "-o", "HostKeyAlias=pair-remote",
-            "\(user)@\(host)"
-        ] + remoteCommand
+            "\(user)@\(host)",
+            command
+        ]
     }
 
     private var knownHostsPath: String {
@@ -33,5 +37,9 @@ public struct PinnedSSHArguments: Sendable {
         knownHostsPath
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func shellQuote(_ argument: String) -> String {
+        "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
