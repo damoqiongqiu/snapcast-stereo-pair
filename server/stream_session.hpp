@@ -30,9 +30,10 @@
 #include <boost/asio/strand.hpp>
 
 // standard headers
-#include <deque>
+#include <array>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -188,6 +189,10 @@ public:
 protected:
     /// Send next message from "messages_"
     void sendNext();
+    /// Drop PCM chunks older than the configured playout buffer
+    void pruneExpiredMessages();
+    /// Release all pending messages after the connection has failed
+    void clearPendingMessages();
 
     msg::BaseMessage baseMessage_;                             ///< base message buffer
     std::vector<char> buffer_;                                 ///< buffer
@@ -196,6 +201,11 @@ protected:
     size_t bufferMs_;                                          ///< buffer size in [ms]
     streamreader::PcmStreamPtr pcm_stream_;                    ///< the sessions PCM stream
     boost::asio::strand<boost::asio::any_io_executor> strand_; ///< strand to sync IO on
-    std::deque<shared_const_buffer> messages_;                 ///< messages to be sent
+    static constexpr size_t maxPendingMessages_ = 256;         ///< bounded outbound queue capacity
+    std::array<std::optional<shared_const_buffer>, maxPendingMessages_> messages_; ///< fixed outbound ring
+    size_t messageHead_{0};                                    ///< oldest pending message
+    size_t messageCount_{0};                                   ///< number of pending messages
+    bool sending_{false};                                      ///< one async write is currently active
+    bool queueOverflowLogged_{false};                          ///< log an overflow episode once
     mutable std::mutex mutex_;                                 ///< protect pcm_stream_
 };

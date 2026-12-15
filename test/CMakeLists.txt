@@ -16,13 +16,16 @@ endif()
 # Make test executable
 set(TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/stream_session_test.cpp
     ${CMAKE_SOURCE_DIR}/client/player/mono_stereo.cpp
     ${CMAKE_SOURCE_DIR}/integration/capture/audio_metrics.c
+    ${CMAKE_SOURCE_DIR}/common/sample_format.cpp
     ${CMAKE_SOURCE_DIR}/common/stream_uri.cpp
     ${CMAKE_SOURCE_DIR}/common/base64.cpp
     ${CMAKE_SOURCE_DIR}/common/utils/string_utils.cpp
     ${CMAKE_SOURCE_DIR}/common/utils/file_utils.cpp
     ${CMAKE_SOURCE_DIR}/server/authinfo.cpp
+    ${CMAKE_SOURCE_DIR}/server/stream_session.cpp
     # ${CMAKE_SOURCE_DIR}/server/jwt.cpp
     ${CMAKE_SOURCE_DIR}/server/streamreader/control_error.cpp
     ${CMAKE_SOURCE_DIR}/server/streamreader/properties.cpp
@@ -33,6 +36,7 @@ find_package(OpenSSL REQUIRED)
 include_directories(SYSTEM ${Boost_INCLUDE_DIR})
 
 add_executable(snapcast_test ${TEST_SOURCES})
+target_include_directories(snapcast_test PRIVATE ${CMAKE_SOURCE_DIR}/server)
 
 if(ANDROID)
   target_link_libraries(snapcast_test log)

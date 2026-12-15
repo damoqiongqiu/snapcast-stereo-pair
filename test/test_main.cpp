@@ -138,7 +138,7 @@ TEST_CASE("Audio metrics publisher exposes a stable shared-memory snapshot")
 
     SnapcastChannelMetrics left = {-6.0F, -12.0F, 0};
     SnapcastChannelMetrics right = {-3.0F, -9.0F, 1};
-    audioMetricsPublisherPublish(&publisher, &left, &right, 48000);
+    audioMetricsPublisherPublish(&publisher, &left, &right, 48000, nullptr);
 
     const int reader = shm_open(name, O_RDONLY, 0);
     REQUIRE(reader >= 0);

@@ -58,27 +58,87 @@ const PcmStreamPtr StreamSession::pcmStream() const
 
 void StreamSession::sendNext()
 {
-    auto& buffer = messages_.front();
-    buffer.on_air = true;
-    boost::asio::post(strand_, [this, self = shared_from_this(), buffer]()
-    {
-        sendAsync(buffer, [this, buffer](boost::system::error_code ec, std::size_t length)
-        {
-            auto write_handler = buffer.getWriteHandler();
-            if (write_handler)
-                write_handler(ec, length);
+    if (sending_ || messageCount_ == 0)
+        return;
 
-            messages_.pop_front();
-            if (ec)
-            {
-                LOG(ERROR, LOG_TAG) << "StreamSession write error (msg length: " << length << "): " << ec.message() << "\n";
+    auto buffer = std::move(*messages_[messageHead_]);
+    messages_[messageHead_].reset();
+    messageHead_ = (messageHead_ + 1) % maxPendingMessages_;
+    --messageCount_;
+    if (messageCount_ == 0)
+        messageHead_ = 0;
+
+    sending_ = true;
+    buffer.on_air = true;
+    sendAsync(buffer, boost::asio::bind_executor(strand_, [this, self = shared_from_this(), buffer](boost::system::error_code ec, std::size_t length)
+    {
+        auto write_handler = buffer.getWriteHandler();
+        if (write_handler)
+            write_handler(ec, length);
+
+        sending_ = false;
+        if (ec)
+        {
+            clearPendingMessages();
+            LOG(ERROR, LOG_TAG) << "StreamSession write error (msg length: " << length << "): " << ec.message() << "\n";
+            if (messageReceiver_ != nullptr)
                 messageReceiver_->onDisconnect(this);
-                return;
+            return;
+        }
+        if (messageCount_ > 0)
+            sendNext();
+        else
+            queueOverflowLogged_ = false;
+    }));
+}
+
+
+void StreamSession::pruneExpiredMessages()
+{
+    if (messageCount_ == 0)
+        return;
+
+    size_t kept = 0;
+    for (size_t i = 0; i < messageCount_; ++i)
+    {
+        const size_t source = (messageHead_ + i) % maxPendingMessages_;
+        auto& slot = messages_[source];
+        if (!slot)
+            continue;
+
+        const auto& msg = slot->message();
+        if (msg.is_pcm_chunk)
+        {
+            const auto age = chronos::clk::now() - msg.rec_time;
+            if (age > std::chrono::milliseconds(bufferMs_) + 100ms)
+            {
+                slot.reset();
+                continue;
             }
-            if (!messages_.empty())
-                sendNext();
-        });
-    });
+        }
+
+        if (kept != i)
+        {
+            const size_t destination = (messageHead_ + kept) % maxPendingMessages_;
+            messages_[destination] = std::move(slot);
+            slot.reset();
+        }
+        ++kept;
+    }
+
+    messageCount_ = kept;
+    if (messageCount_ == 0)
+        messageHead_ = 0;
+}
+
+
+void StreamSession::clearPendingMessages()
+{
+    for (size_t i = 0; i < messageCount_; ++i)
+        messages_[(messageHead_ + i) % maxPendingMessages_].reset();
+    messageHead_ = 0;
+    messageCount_ = 0;
+    queueOverflowLogged_ = false;
 }
 
 
@@ -86,22 +146,28 @@ void StreamSession::send(shared_const_buffer const_buf, WriteHandler&& handler)
 {
     boost::asio::post(strand_, [this, self = shared_from_this(), const_buf = std::move(const_buf), handler = std::move(handler)]() mutable
     {
-        // delete PCM chunks that are older than the overall buffer duration
-        messages_.erase(std::remove_if(messages_.begin(), messages_.end(),
-                                       [this](const shared_const_buffer& buffer)
+        pruneExpiredMessages();
+
+        if (messageCount_ == maxPendingMessages_)
         {
-            const auto& msg = buffer.message();
-            if (!msg.is_pcm_chunk || buffer.on_air)
-                return false;
-            auto age = chronos::clk::now() - msg.rec_time;
-            return (age > std::chrono::milliseconds(bufferMs_) + 100ms);
-        }),
-                        messages_.end());
+            auto dropped = std::move(*messages_[messageHead_]);
+            messages_[messageHead_].reset();
+            messageHead_ = (messageHead_ + 1) % maxPendingMessages_;
+            --messageCount_;
+            if (!queueOverflowLogged_)
+            {
+                LOG(INFO, LOG_TAG) << "Outbound message queue full (" << maxPendingMessages_ << " messages); dropping oldest message ("
+                                   << dropped.message().type << ")\n";
+                queueOverflowLogged_ = true;
+            }
+        }
 
         const_buf.setWriteHandler(std::move(handler));
-        messages_.push_back(std::move(const_buf));
+        const size_t tail = (messageHead_ + messageCount_) % maxPendingMessages_;
+        messages_[tail] = std::move(const_buf);
+        ++messageCount_;
 
-        if (messages_.size() > 1)
+        if (sending_)
         {
             LOG(TRACE, LOG_TAG) << "outstanding async_write\n";
             return;
