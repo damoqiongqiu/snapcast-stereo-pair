@@ -140,8 +140,10 @@ secret.
 The restart button first tries the last validated endpoint, then waits up to 20
 seconds for a fresh authenticated announcement. The control client allows 60
 seconds for that repair and normal service restart. Background announcements
-share the same five-second repair limiter, so repeated broadcasts cannot create
-an SSH or restart loop.
+are handled only while Snapcast mode is active, and share the same five-second
+repair limiter, measured from the completion of the previous attempt. Probing
+an unchanged remote address does not restart its client or wake-recovery
+services, so repeated broadcasts cannot create an SSH or restart loop.
 
 ## 4. First-Run Setup
 

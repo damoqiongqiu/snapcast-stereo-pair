@@ -158,6 +158,32 @@ grep -Fq "com.snapcast.remote-wake-recovery" "$FAKE_LAUNCHCTL_LOG"
 [[ "$("$support_dir/remote-endpoint.sh" status)" == "connected" ]]
 
 : > "$FAKE_LAUNCHCTL_LOG"
+"$support_dir/remote-endpoint.sh" set-server 192.0.2.11
+if [[ -s "$FAKE_LAUNCHCTL_LOG" ]]; then
+  print -u2 "set-server restarted services for an unchanged address"
+  exit 1
+fi
+
+cat > "$support_dir/remote-mode.sh" <<'EOF'
+#!/bin/zsh
+set -euo pipefail
+print -r -- "$@" > "${REMOTE_MODE_ARGS_LOG:?}"
+EOF
+chmod 755 "$support_dir/remote-mode.sh"
+export REMOTE_MODE_ARGS_LOG="$tmp_dir/remote-mode-args"
+"$support_dir/remote-endpoint.sh" system
+grep -Fqx "system" "$REMOTE_MODE_ARGS_LOG"
+rm -f "$REMOTE_MODE_ARGS_LOG"
+"$support_dir/remote-endpoint.sh" snapcast
+grep -Fqx "snapcast" "$REMOTE_MODE_ARGS_LOG"
+rm -f "$REMOTE_MODE_ARGS_LOG"
+if "$support_dir/remote-endpoint.sh" unsafe-mode; then
+  print -u2 "Endpoint accepted an invalid remote audio mode"
+  exit 1
+fi
+[[ ! -e "$REMOTE_MODE_ARGS_LOG" ]]
+
+: > "$FAKE_LAUNCHCTL_LOG"
 write_target "192.0.2.10"
 if "$support_dir/remote-endpoint.sh" set-server '192.0.2.11; touch /tmp/pwned'; then
   print -u2 "Endpoint accepted an injected address"

@@ -1,6 +1,23 @@
 import Foundation
 import StereoPairCore
 
+final class AutomaticPairRepairState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var snapcastActive = false
+
+    var isSnapcastActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return snapcastActive
+    }
+
+    func update(mode: AudioMode) {
+        lock.lock()
+        snapcastActive = mode == .snapcast
+        lock.unlock()
+    }
+}
+
 let supportDirectory = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/Snapcast")
 let socketURL =
@@ -13,6 +30,7 @@ let runtime = AgentRuntime()
 let snapserver = SnapserverClient()
 let commandRunner = SystemCommandRunner()
 let discoveryHealth = PairDiscoveryHealth()
+let automaticPairRepairState = AutomaticPairRepairState()
 let remoteRepairer = RemoteEndpointRepairer(
     runner: commandRunner,
     supportDirectory: supportDirectory,
@@ -24,7 +42,8 @@ let remoteRepairer = RemoteEndpointRepairer(
 let networkRecovery = PairNetworkRecovery(
     repairer: remoteRepairer,
     health: discoveryHealth,
-    now: Date.init
+    now: Date.init,
+    automaticRepairAllowed: { automaticPairRepairState.isSnapcastActive }
 )
 let modeCoordinator = ModeCoordinator(
     runner: commandRunner,
@@ -117,6 +136,7 @@ let store = SnapshotStore()
 
 func updateSnapshot() async {
     let snapshot = await runtime.snapshot()
+    automaticPairRepairState.update(mode: snapshot.mode)
     store.set(
         PairDiscoverySnapshotPolicy.apply(
             await discoveryHealth.issues(),

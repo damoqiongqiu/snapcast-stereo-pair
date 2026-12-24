@@ -6,6 +6,7 @@ support_dir="${SNAPCAST_SUPPORT_DIR:-@SUPPORT_DIR@}"
 state_dir="$support_dir/state"
 target="$state_dir/remote-server.json"
 wrapper="$support_dir/remote-client-launch.sh"
+remote_mode="$support_dir/remote-mode.sh"
 discovery_bin="${SNAPCAST_DISCOVERY_BIN:-$support_dir/bin/SnapcastRemoteDiscovery}"
 launchctl_bin="${LAUNCHCTL_BIN:-/bin/launchctl}"
 launchd_uid="${SNAPCAST_LAUNCHD_UID:-$(id -u)}"
@@ -29,32 +30,69 @@ require_state() {
   }
 }
 
+set_mode() {
+  local mode="$1"
+  case "$mode" in
+    system|snapcast)
+      ;;
+    *)
+      print -u2 "Remote audio mode is invalid."
+      return 2
+      ;;
+  esac
+  [[ -f "$remote_mode" && ! -L "$remote_mode" && -x "$remote_mode" ]] || {
+    print -u2 "Remote mode helper is unavailable."
+    return 1
+  }
+  [[ "$(stat -f '%u' "$remote_mode")" == "$(id -u)" ]] || {
+    print -u2 "Remote mode helper has an invalid owner."
+    return 1
+  }
+  (( (8#$(stat -f '%Lp' "$remote_mode") & 8#022) == 0 )) || {
+    print -u2 "Remote mode helper is writable by another user."
+    return 1
+  }
+  exec /bin/zsh "$remote_mode" "$mode"
+}
+
 set_server() {
   local host="$1"
   local temporary
+  local target_changed=true
   is_ipv4 "$host" || {
     print -u2 "Remote server address is invalid."
     return 1
   }
   require_state
-  temporary="$(mktemp "$state_dir/.remote-server.XXXXXX")"
-  if ! printf '{\n  "schemaVersion" : 1,\n  "serverHost" : "%s",\n  "serverPort" : 1704\n}\n' \
-    "$host" > "$temporary"; then
-    rm -f "$temporary"
-    return 1
-  fi
-  if ! chmod 600 "$temporary"; then
-    rm -f "$temporary"
-    return 1
-  fi
-  if ! mv "$temporary" "$target"; then
-    rm -f "$temporary"
-    return 1
+  if [[ -f "$target" && ! -L "$target" ]] &&
+    "$wrapper" --validate >/dev/null 2>&1; then
+    local existing_host
+    existing_host="$(
+      /usr/bin/plutil -extract serverHost raw -o - "$target" 2>/dev/null
+    )" || existing_host=""
+    [[ "$existing_host" == "$host" ]] && target_changed=false
   fi
 
-  "$wrapper" --validate
-  "$launchctl_bin" kickstart -k "gui/$launchd_uid/com.snapcast.remote-client"
-  "$launchctl_bin" kickstart -k "gui/$launchd_uid/com.snapcast.remote-wake-recovery"
+  if [[ "$target_changed" == "true" ]]; then
+    temporary="$(mktemp "$state_dir/.remote-server.XXXXXX")"
+    if ! printf '{\n  "schemaVersion" : 1,\n  "serverHost" : "%s",\n  "serverPort" : 1704\n}\n' \
+      "$host" > "$temporary"; then
+      rm -f "$temporary"
+      return 1
+    fi
+    if ! chmod 600 "$temporary"; then
+      rm -f "$temporary"
+      return 1
+    fi
+    if ! mv "$temporary" "$target"; then
+      rm -f "$temporary"
+      return 1
+    fi
+
+    "$wrapper" --validate
+    "$launchctl_bin" kickstart -k "gui/$launchd_uid/com.snapcast.remote-client"
+    "$launchctl_bin" kickstart -k "gui/$launchd_uid/com.snapcast.remote-wake-recovery"
+  fi
 
   local attempt connection_status
   for attempt in {1..10}; do
@@ -81,6 +119,13 @@ query_status() {
 }
 
 case "${1:-}" in
+  system|snapcast)
+    (( $# == 1 )) || {
+      print -u2 "Usage: $0 {system|snapcast}"
+      exit 2
+    }
+    set_mode "$1"
+    ;;
   set-server)
     (( $# == 2 )) || {
       print -u2 "Usage: $0 set-server <ipv4>"
@@ -99,7 +144,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    print -u2 "Usage: $0 {set-server <ipv4>|status}"
+    print -u2 "Usage: $0 {set-server <ipv4>|status|system|snapcast}"
     exit 2
     ;;
 esac
