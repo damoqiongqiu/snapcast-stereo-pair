@@ -68,9 +68,11 @@ public actor PairNetworkRecovery: PairNetworkPreparing {
     private let repairer: any RemoteEndpointRepairing
     private let health: PairDiscoveryHealth
     private let now: @Sendable () -> Date
+    private let automaticRepairAllowed: @Sendable () -> Bool
 
     private var lastAttemptAt: Date?
     private var lastAttemptOutcome: PairNetworkOutcome?
+    private var repairInFlight = false
     private var lastSuccessfulRepairCompletion: Date?
     private var waitingPreparation: WaitingPreparation?
     private var deferredAnnouncement: PairDiscoveryAnnouncement?
@@ -79,14 +81,19 @@ public actor PairNetworkRecovery: PairNetworkPreparing {
     public init(
         repairer: any RemoteEndpointRepairing,
         health: PairDiscoveryHealth,
-        now: @escaping @Sendable () -> Date
+        now: @escaping @Sendable () -> Date,
+        automaticRepairAllowed: @escaping @Sendable () -> Bool = { true }
     ) {
         self.repairer = repairer
         self.health = health
         self.now = now
+        self.automaticRepairAllowed = automaticRepairAllowed
     }
 
     public func receive(_ announcement: PairDiscoveryAnnouncement) async {
+        guard automaticRepairAllowed() || waitingPreparation != nil else {
+            return
+        }
         if let completedAt = lastSuccessfulRepairCompletion,
            announcement.receivedAt <= completedAt {
             return
@@ -154,9 +161,11 @@ public actor PairNetworkRecovery: PairNetworkPreparing {
     private func repairIfAllowed(
         using announcement: PairDiscoveryAnnouncement
     ) async -> PairNetworkOutcome? {
-        guard !isCoolingDown else {
+        guard !repairInFlight, !isCoolingDown else {
             return nil
         }
+        repairInFlight = true
+        defer { repairInFlight = false }
         lastAttemptAt = now()
 
         let outcome: PairNetworkOutcome
@@ -165,6 +174,7 @@ public actor PairNetworkRecovery: PairNetworkPreparing {
         } catch {
             outcome = .configurationError
         }
+        lastAttemptAt = now()
         lastAttemptOutcome = outcome
 
         if outcome == .hostKeyMismatch {

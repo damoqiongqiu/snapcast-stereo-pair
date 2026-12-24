@@ -157,6 +157,71 @@ final class ModeCoordinatorTests: XCTestCase {
         XCTAssertEqual(repairCount, 2)
     }
 
+    func testFailedRepairStartsCooldownAfterCompletion() async {
+        let clock = TestClock(start: 1_700_000_000)
+        let announcement = PairDiscoveryAnnouncement(
+            sourceIPv4: "192.0.2.11",
+            receivedAt: clock.date
+        )
+        let repairer = AdvancingRepairer(clock: clock)
+        let recovery = PairNetworkRecovery(
+            repairer: repairer,
+            health: PairDiscoveryHealth(),
+            now: { clock.date }
+        )
+
+        await recovery.receive(announcement)
+        await recovery.receive(
+            PairDiscoveryAnnouncement(
+                sourceIPv4: announcement.sourceIPv4,
+                receivedAt: clock.date
+            )
+        )
+        var repairCount = await repairer.count()
+        XCTAssertEqual(repairCount, 1)
+
+        clock.advance(seconds: 5)
+        await recovery.receive(
+            PairDiscoveryAnnouncement(
+                sourceIPv4: announcement.sourceIPv4,
+                receivedAt: clock.date
+            )
+        )
+        repairCount = await repairer.count()
+        XCTAssertEqual(repairCount, 2)
+    }
+
+    func testBackgroundAnnouncementsSkipRepairOutsideSnapcastMode() async {
+        let clock = TestClock(start: 1_700_000_000)
+        let announcement = PairDiscoveryAnnouncement(
+            sourceIPv4: "192.0.2.11",
+            receivedAt: clock.date
+        )
+        let repairer = CountingRepairer(known: announcement)
+        let automaticRepair = AutomaticRepairFlag()
+        let recovery = PairNetworkRecovery(
+            repairer: repairer,
+            health: PairDiscoveryHealth(),
+            now: { clock.date },
+            automaticRepairAllowed: { automaticRepair.isEnabled }
+        )
+
+        await recovery.receive(announcement)
+        var repairCount = await repairer.count()
+        XCTAssertEqual(repairCount, 0)
+
+        automaticRepair.isEnabled = true
+        clock.advance(seconds: 1)
+        await recovery.receive(
+            PairDiscoveryAnnouncement(
+                sourceIPv4: announcement.sourceIPv4,
+                receivedAt: clock.date
+            )
+        )
+        repairCount = await repairer.count()
+        XCTAssertEqual(repairCount, 1)
+    }
+
     func testDiscoveryIssuesDegradeActiveModeButNotSystemMode() {
         var active = RuntimeSnapshot.fixture(mode: .snapcast, health: .healthy, issues: [])
         active = PairDiscoverySnapshotPolicy.apply(
@@ -208,6 +273,41 @@ final class ModeCoordinatorTests: XCTestCase {
             repairer: repairer,
             health: PairDiscoveryHealth(),
             now: { clock.date }
+        )
+
+        let preparationTask = Task {
+            await recovery.prepareForSnapcast(timeout: .seconds(1))
+        }
+        while await repairer.count() == 0 {
+            await Task.yield()
+        }
+        clock.advance(seconds: 5)
+        await recovery.receive(
+            PairDiscoveryAnnouncement(
+                sourceIPv4: "192.0.2.12",
+                receivedAt: clock.date
+            )
+        )
+
+        let preparation = await preparationTask.value
+        XCTAssertEqual(preparation.outcome, .remoteUnavailable)
+        let repairCount = await repairer.count()
+        XCTAssertEqual(repairCount, 2)
+    }
+
+    func testManualPreparationUsesAnnouncementsOutsideSnapcastMode() async {
+        let clock = TestClock(start: 1_700_000_000)
+        let candidate = PairDiscoveryAnnouncement(
+            sourceIPv4: "192.0.2.11",
+            receivedAt: clock.date
+        )
+        let repairer = CountingRepairer(known: candidate, outcome: .remoteUnavailable)
+        let automaticRepair = AutomaticRepairFlag()
+        let recovery = PairNetworkRecovery(
+            repairer: repairer,
+            health: PairDiscoveryHealth(),
+            now: { clock.date },
+            automaticRepairAllowed: { automaticRepair.isEnabled }
         )
 
         let preparationTask = Task {
@@ -358,6 +458,49 @@ private actor CountingRepairer: RemoteEndpointRepairing {
 
     func updateOutcome(_ value: PairNetworkOutcome) {
         outcome = value
+    }
+}
+
+private actor AdvancingRepairer: RemoteEndpointRepairing {
+    private let clock: TestClock
+    private var repairs = 0
+
+    init(clock: TestClock) {
+        self.clock = clock
+    }
+
+    func lastKnownAnnouncement(at: Date) async throws -> PairDiscoveryAnnouncement? {
+        nil
+    }
+
+    func repair(
+        using announcement: PairDiscoveryAnnouncement
+    ) async throws -> PairNetworkOutcome {
+        repairs += 1
+        clock.advance(seconds: 20)
+        return .remoteUnavailable
+    }
+
+    func count() -> Int {
+        repairs
+    }
+}
+
+private final class AutomaticRepairFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var enabled = false
+
+    var isEnabled: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return enabled
+        }
+        set {
+            lock.lock()
+            enabled = newValue
+            lock.unlock()
+        }
     }
 }
 
